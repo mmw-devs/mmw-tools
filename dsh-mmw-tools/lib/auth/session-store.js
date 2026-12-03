@@ -17,7 +17,7 @@
 import { readFile, writeFile, mkdir, chmod, rename, unlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { homedir } from "node:os";
+import { pluginDataDir } from "../util/data-dir.js";
 /**
  * Write a private JSON file atomically.
  *
@@ -50,11 +50,12 @@ export async function writePrivateJson(file, payload) {
         throw err;
     }
 }
-const DEFAULT_SESSION_FILE = path.join(homedir(), ".dsh", "dsh-mmw-tools-session.json");
 /** Overridable for tests and for multi-profile machines. */
 export function sessionPath() {
     const override = process.env.DSH_GITHUB_ENGINEER_SESSION;
-    return override && override.length > 0 ? override : DEFAULT_SESSION_FILE;
+    return override && override.length > 0
+        ? override
+        : path.join(pluginDataDir(), "dsh-mmw-tools-session.json");
 }
 export class SessionStore {
     file;

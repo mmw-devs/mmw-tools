@@ -28,7 +28,11 @@ export function readWriteCredential(file = process.env.MMW_WRITE_AUTH_FILE ?? ""
     return null;
 }
 export function brokerWriteEnabled(cfg) {
-    return Boolean(cfg.brokerUrl && readWriteCredential(cfg.writeAuthFile));
+    const enabled = Boolean(cfg.brokerUrl && readWriteCredential(cfg.writeAuthFile));
+    if (!enabled && process.env.MMW_REQUIRE_BROKER_WRITES === "1") {
+        throw new GithubRefusedError("broker-write-unavailable", "Codex 写操作必须使用 broker；请先完成飞书登录，不能回退到本机 git/gh。");
+    }
+    return enabled;
 }
 /** POST one operation to the broker and surface its error code verbatim. */
 export async function brokerWrite(cfg, pathname, body, opts = {}) {

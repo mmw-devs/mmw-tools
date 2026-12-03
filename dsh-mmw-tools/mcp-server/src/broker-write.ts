@@ -44,7 +44,14 @@ export function readWriteCredential(file = process.env.MMW_WRITE_AUTH_FILE ?? ""
 }
 
 export function brokerWriteEnabled(cfg: BrokerWriteConfig): boolean {
-  return Boolean(cfg.brokerUrl && readWriteCredential(cfg.writeAuthFile));
+  const enabled = Boolean(cfg.brokerUrl && readWriteCredential(cfg.writeAuthFile));
+  if (!enabled && process.env.MMW_REQUIRE_BROKER_WRITES === "1") {
+    throw new GithubRefusedError(
+      "broker-write-unavailable",
+      "Codex 写操作必须使用 broker；请先完成飞书登录，不能回退到本机 git/gh。"
+    );
+  }
+  return enabled;
 }
 
 export interface BrokerWriteOptions {

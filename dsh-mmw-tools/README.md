@@ -61,6 +61,16 @@ agent 对运维仓库的修改通常以两种方式失败：改了不该改的�
 
 ## 安装
 
+### 在 Codex 中使用
+
+本包还提供[定向 Codex MCP 宿主](codex/README.md)。它加载同一个插件入口，
+把工具直接交给 Codex；飞书权限与工作区门禁仍由原插件执行。Codex 模式
+使用独立状态目录并强制 broker 写入；缺少支持的客户端确认能力时，合并和
+关闭会被拒绝。安装器、登录页和验证命令见兼容层说明。
+
+原 MCP 子工具的完整输入 schema 会保留给兼容宿主，避免经 DSH 参数投影后
+丢失枚举或嵌套约束；原 DSH 工具注册方式保持可用。
+
 ### 从插件面板安装（推荐）
 
 DSH 侧边栏 → **插件（Plugins）** → **添加插件** → **安装第三方插件**：
@@ -119,7 +129,8 @@ dsh plugin --profile <profile> add "git+https://github.com/mmw-devs/mmw-tools.gi
 git clone https://github.com/mmw-devs/mmw-tools.git
 cd mmw-tools/dsh-mmw-tools
 pnpm install
-pnpm --filter dsh-mmw-tools-mcp build   # MCP 子进程
+pnpm --dir mcp-server install --frozen-lockfile
+pnpm --dir mcp-server build             # MCP 子进程
 pnpm build:all                          # host bundle + client bundle
 
 dsh plugin --profile <profile> add file:$PWD   # 用 `file:`，不要用 `link:` —— 见下文

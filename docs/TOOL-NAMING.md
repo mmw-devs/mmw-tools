@@ -36,13 +36,19 @@ mcp__mmw-tools__pr_merge
 
 ### 本地元工具
 
-不经过 MCP、也不绑定仓库的插件工具使用：
+插件元工具使用以下稳定内部名字；在 DSH 中直接注册，在 Codex
+兼容层中也可通过 MCP 传输：
 
 ```text
 <plugin>_<noun>_<verb>
 ```
 
 例如 `mmw_tools_status`、`mmw_tools_run`。`__` 只用于 MCP 的服务器分隔符，本地名字里不出现。
+
+Codex 适配器向 MCP 导出业务工具的原始 operation 名（例如 `repo_read`），
+元工具保留上述原始名字。Codex 自己可以添加 MCP server 前缀；适配器在内部
+仍用原插件的 `publicName` 执行授权与审计。传输装饰不生成新的契约 operation，
+也不把模型传入的仓库或 session metadata 当作绑定依据。
 
 ### 契约层
 

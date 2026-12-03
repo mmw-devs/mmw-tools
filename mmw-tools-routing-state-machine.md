@@ -25,6 +25,13 @@
 > `GET /v1/agent/routes?repo=`；业务调用必须已有会话仓库，且只使用该仓库的
 > grants 派生的表。无授予为空表，不回退全局角色；跨仓库响应按
 > `[mmw_contract_mismatch]` 拒绝。
+>
+> 2026-12-02 宿主适配补记：Codex 定向兼容层复用现有 Auth、Policy 与工作区
+> 门禁，额外提供固定工作区、进程内可信会话和客户端人工确认后的重新检查。
+> 状态文件隔离，写工具强制经过 broker；缺少支持的确认能力时拒绝合并/关闭。
+> 这不实现本文仍标为目标的 grace、退避或按需 Transport。可观察行为与验证见
+> [`Codex 说明`](dsh-mmw-tools/codex/README.md) 和
+> [`ADR-0002`](docs/ADR-0002-CODEX-COMPAT.md)。
 
 ---
 

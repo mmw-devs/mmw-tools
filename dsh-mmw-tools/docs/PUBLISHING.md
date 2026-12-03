@@ -1,6 +1,8 @@
 # Publishing `dsh-mmw-tools`
 
-Two distribution channels. They differ in one important way: **whether the build output is present in the repository.**
+The DSH distribution channels differ in whether the build output is present in
+the repository. The same package also ships the targeted Codex host described
+below.
 
 | Channel | Command | Needs `lib/` committed? |
 |---|---|---|
@@ -53,7 +55,7 @@ before a new `mcp-server/dist` takes effect.
 **Also support git install** — already true, since 0.8.x:
 
 1. `lib/` and `mcp-server/dist/` stay tracked even though both are in `.gitignore`; leave them tracked.
-2. Run `pnpm build:all` and `pnpm --filter dsh-mmw-tools-mcp build`.
+2. Run `pnpm build:all` and `pnpm --dir mcp-server build`.
 3. Commit the output together with the source change that produced it, in the same commit. A source-only commit leaves the published artifact stale, which is worse than either extreme. A newly emitted file needs `git add -f` because of the ignore rule.
 
 The cost is that every source change now touches generated files. Do not mix the two: if `lib/` is committed, it must be regenerated in every commit that changes `src/`.
@@ -69,6 +71,24 @@ panel silently does not appear.
 `file:<dir>` resolves peers against the profile and serves the client
 module correctly. Use it for every local install, including the T5
 runbook.
+
+## Codex local distribution
+
+The package includes the `codex/` runtime, a Codex compatibility manifest and
+the setup skill. The repository marketplace points at that package. The setup
+skill registers a workspace-specific MCP connection through the installer;
+installing the skill plugin alone does not bind a workspace or register MCP.
+See [`Codex setup`](../codex/README.md).
+
+Keep the runtime dependencies available beside the installed source/package,
+and build the original plugin and MCP child before registration. The installer
+uses absolute Node, server and workspace paths, and updates only that named
+server's startup policy. No plugin-root variable expansion or separate DSH
+agent is involved. Verify the installer's dry-run output before a release.
+
+`check:pack` covers the Codex entry points and setup skill as well as the DSH
+artifacts. Run `pnpm test:codex` in the existing CI platforms; a local skip or a
+mock authorization result does not prove production sign-in or GitHub writes.
 
 ## Why `.npmignore` exists
 
@@ -92,7 +112,7 @@ cd dsh-mmw-tools
 # 2. Clean build from scratch — a stale dist in the tree is the most
 #    common cause of "works here, fails for users".
 rm -rf lib client-build mcp-server/dist
-pnpm --filter dsh-mmw-tools-mcp build
+pnpm --dir mcp-server build
 pnpm build:all
 
 # 3. Verify.
@@ -147,7 +167,9 @@ The list is a curated README; an entry is a single markdown line plus a `dsh-plu
    - [mmw-devs/mmw-tools](https://github.com/mmw-devs/mmw-tools) - Repository-scoped GitHub engineer for DeepSeek Harness: each session selects one repository, reads its AGENTS.md, edits only allowlisted paths, runs a pre-flight check before every commit, and opens a draft PR on a `content/*` branch. OAuth Device Flow or Feishu login, no auto-merge.
    ```
 
-3. Every claim in that line is checked against the source before merge — "edits only allowlisted paths" and "no auto-merge" are both literally true here (the merge tool does not exist).
+3. Check every claim against the source before submitting the listing. The
+   plugin has merge and close tools; both require host confirmation, and merge
+   additionally uses the broker's PR-head-bound approval and contract checks.
 
 ## After release
 

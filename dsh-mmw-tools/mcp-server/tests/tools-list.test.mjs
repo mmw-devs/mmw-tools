@@ -5,9 +5,8 @@
  * JSON-RPC handshake, and asserts that `tools/list` advertises the
  * eleven tools with object input schemas.
  *
- * This is the only suite that proves the server *starts*: every other
- * MCP-side test imports the compiled modules in-process and therefore
- * never exercises `StdioServerTransport`.
+ * The lifecycle and Codex integration suites also start the transport;
+ * this suite checks its advertised tool catalog independently.
  *
  * Requires `child_process.spawn` with piped stdio. Where the sandbox
  * denies that with EPERM, the suite prints SKIP and exits 0; it runs
@@ -40,7 +39,9 @@ const EXPECTED = [
   "repo_status",
 ];
 
-const RESPONSE_TIMEOUT_MS = 10_000;
+// Dependency imports on a cold Windows-mounted checkout can exceed ten
+// seconds. Keep the handshake bounded without requiring a warm disk cache.
+const RESPONSE_TIMEOUT_MS = 60_000;
 
 function skip(reason) {
   console.log("");

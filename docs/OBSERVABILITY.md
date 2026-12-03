@@ -76,6 +76,19 @@ call allowed, by which run, and why not?* It is not a general tracing system.
 
 ## Reading a trace
 
+The Codex adapter runs the same gate and audit writer. It supplies an isolated
+`MMW_TOOLS_DATA_DIR`, so the credential, registry and audit files live under that
+directory instead of the DSH default. Per-file environment overrides remain for
+ordinary DSH hosts; the adapter sets its own paths before loading the plugin.
+See [`Codex adapter`](../dsh-mmw-tools/codex/README.md) for the process/session
+boundary. Confirmation can cause a second gate evaluation, so a refused or
+approved request can contain more than one decision; it is not an extra broker
+authorization. Stdio runtime diagnostics go to stderr.
+
+In required-broker mode, a missing write credential is a tool refusal rather
+than activation of the legacy local git path. This changes execution behavior,
+not the existing audit event schema or the broker correlation limitation.
+
 Every line is self-contained. To follow one call:
 
 ```sh

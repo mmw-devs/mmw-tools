@@ -111,10 +111,6 @@ export async function prMerge(input, cfg) {
     if (!["merge", "squash", "rebase"].includes(method)) {
         throw new GithubRefusedError("bad-merge-method", `不支持的 merge_method: ${String(method)}`);
     }
-    // ---------- Repository contract gate ----------
-    // Runs before both merge paths (broker and local gh) so an L3 PR never
-    // reaches the broker's five-minute approval prompt in the first place.
-    await assertAgentMayMerge(cfg, repo, number);
     // ---------- Broker proxy ----------
     // The host already asked the human; the broker additionally pins the
     // approval to this PR, this head SHA and a five-minute window, and consumes
@@ -124,6 +120,9 @@ export async function prMerge(input, cfg) {
         brokerUrl: cfg.brokerUrl ?? "",
         writeAuthFile: cfg.writeAuthFile ?? "",
     })) {
+        // The broker owns the base-branch contract gate and checks it before
+        // approval and again before merge. A broker client must not require the
+        // legacy local gh credential or inspect the PR through that channel.
         const approval = await brokerWrite({ brokerUrl: cfg.brokerUrl ?? "", writeAuthFile: cfg.writeAuthFile ?? "" }, "/v1/write/pr_merge/approval", {
             pr_number: number,
             merge_method: method,
@@ -150,6 +149,9 @@ export async function prMerge(input, cfg) {
             branch: typeof merged.branch === "string" ? merged.branch : "",
         };
     }
+    // Standalone legacy mode retains its local contract check. Required-broker
+    // mode refuses above, before any local gh invocation can occur.
+    await assertAgentMayMerge(cfg, repo, number);
     const readView = async () => JSON.parse(await gh(["pr", "view", String(number), "--repo", repo, "--json", "number,isDraft,state,headRefName,mergeStateStatus"], cfg.workingDir));
     let view;
     try {

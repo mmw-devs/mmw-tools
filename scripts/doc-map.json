@@ -12,7 +12,9 @@
         "scripts/check-docs.mjs",
         "scripts/doc-impact.mjs",
         "scripts/doc-map.json",
-        "mmw-tools-auth/deploy/**"
+        "mmw-tools-auth/deploy/**",
+        ".agents/plugins/marketplace.json",
+        "dsh-mmw-tools/codex/**"
       ]
     },
     {
@@ -162,7 +164,9 @@
       "sources": [
         "dsh-mmw-tools/src/**",
         "dsh-mmw-tools/package.json",
-        "dsh-mmw-tools/cordis.patch.yml"
+        "dsh-mmw-tools/cordis.patch.yml",
+        "dsh-mmw-tools/codex/**",
+        "dsh-mmw-tools/.codex-plugin/plugin.json"
       ]
     },
     {
@@ -230,7 +234,10 @@
       "status": "living",
       "defines": "发布清单与分发渠道。",
       "sources": [
-        "dsh-mmw-tools/package.json"
+        "dsh-mmw-tools/package.json",
+        "dsh-mmw-tools/scripts/check-pack-contents.mjs",
+        "dsh-mmw-tools/.codex-plugin/plugin.json",
+        ".agents/plugins/marketplace.json"
       ]
     },
     {
@@ -252,7 +259,9 @@
       "sources": [
         "dsh-mmw-tools/package.json",
         "dsh-mmw-tools/tests/**",
-        "dsh-mmw-tools/mcp-server/tests/**"
+        "dsh-mmw-tools/mcp-server/tests/**",
+        "dsh-mmw-tools/mcp-server/package.json",
+        "dsh-mmw-tools/codex/**"
       ]
     },
     {
@@ -281,7 +290,7 @@
     },
     {
       "path": "docs/TOOL-NAMING.md",
-      "status": "target design",
+      "status": "living",
       "defines": "工具与 operation 的命名规则、仓库不进名字的约束，以及新增仓库/工具时的强制检查。",
       "sources": [
         "contracts/tools.json",
@@ -307,6 +316,36 @@
         "mmw-tools-auth/deploy/*.sh",
         "mmw-tools-auth/deploy/*.conf",
         "mmw-tools-auth/deploy/systemd/**"
+      ]
+    },
+    {
+      "path": "docs/ADR-0002-CODEX-COMPAT.md",
+      "status": "target design",
+      "defines": "Codex 定向宿主兼容层的边界、选项与实施验证要求。",
+      "sources": []
+    },
+    {
+      "path": "dsh-mmw-tools/codex/README.md",
+      "status": "living",
+      "defines": "Codex 定向兼容层的安装、可信会话、状态隔离、授权与确认边界。",
+      "sources": [
+        "dsh-mmw-tools/codex/**",
+        "dsh-mmw-tools/src/util/data-dir.ts",
+        "dsh-mmw-tools/src/index.ts",
+        "dsh-mmw-tools/mcp-server/src/broker-write.ts",
+        "dsh-mmw-tools/mcp-server/src/tools/pr-merge.ts",
+        "dsh-mmw-tools/.codex-plugin/plugin.json",
+        ".agents/plugins/marketplace.json"
+      ]
+    },
+    {
+      "path": "dsh-mmw-tools/skills/mmw-tools-setup/SKILL.md",
+      "status": "living",
+      "defines": "Codex MMW Tools 的本地安装、显式工作区、飞书登录与接入排查流程。",
+      "sources": [
+        "dsh-mmw-tools/codex/install.mjs",
+        "dsh-mmw-tools/.codex-plugin/plugin.json",
+        ".agents/plugins/marketplace.json"
       ]
     }
   ]

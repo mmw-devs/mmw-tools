@@ -1,0 +1,18 @@
+{
+  "name": "mmw-tools",
+  "version": "0.10.0",
+  "description": "Use MMW Tools from Codex through a local MCP adapter with Feishu authorization and repository rules.",
+  "author": { "name": "mmw-devs" },
+  "repository": "https://github.com/mmw-devs/mmw-tools",
+  "license": "MIT",
+  "skills": "./skills/",
+  "onboardingSkill": "./skills/mmw-tools-setup/SKILL.md",
+  "interface": {
+    "displayName": "MMW Tools",
+    "shortDescription": "受飞书权限与仓库规则约束的仓库和 PR 工具",
+    "developerName": "mmw-devs",
+    "category": "Developer Tools",
+    "capabilities": ["Read", "Write"],
+    "defaultPrompt": ["配置 MMW Tools 的 Codex 接入", "查看 MMW Tools 当前登录和工作区状态"]
+  }
+}

@@ -16,6 +16,7 @@ When two documents disagree, the higher entry wins:
 | Route table semantics | [`mmw-tools-auth/src/policy.mjs`](../mmw-tools-auth/src/policy.mjs) |
 | Auth-core endpoints and HTTP behaviour | [`mmw-tools-auth/src/server.mjs`](../mmw-tools-auth/src/server.mjs) |
 | Plugin tool map and gate | [`dsh-mmw-tools/src/gate/`](../dsh-mmw-tools/src/gate/) |
+| Codex host context, local sign-in and installation | [`dsh-mmw-tools/codex/`](../dsh-mmw-tools/codex/README.md) |
 | Plugin version and scripts | [`dsh-mmw-tools/package.json`](../dsh-mmw-tools/package.json) |
 | Deployment layout and host operations | [`mmw-tools-auth/deploy/`](../mmw-tools-auth/deploy/) |
 | Documentation ownership and impact triggers | [`scripts/doc-map.json`](../scripts/doc-map.json) |
@@ -143,6 +144,8 @@ most operational weight.
 | Document | Status | Purpose |
 |---|---|---|
 | [`README.md`](../README.md) | living | Entry point, verification commands, repository layout. |
+| [`dsh-mmw-tools/codex/README.md`](../dsh-mmw-tools/codex/README.md) | living | Codex host adapter, state isolation, sign-in and client confirmation requirements. |
+| [`docs/ADR-0002-CODEX-COMPAT.md`](ADR-0002-CODEX-COMPAT.md) | target design | Decision record for the targeted Codex adapter; implementation status is recorded in that file. |
 | [`AGENTS.md`](../AGENTS.md) | living | Agent hard rules and the pointer to the document map. |
 | [`.dsh/skills/docs-ssot/SKILL.md`](../.dsh/skills/docs-ssot/SKILL.md) | living | Semantic document-update procedure and `Doc-Impact` record format. |
 | [`contracts/REFERENCE.md`](../contracts/REFERENCE.md) | generated | Current roles, tools, and role-to-operation matrix. |

@@ -31,7 +31,6 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { readdirSync, readFileSync } from "node:fs";
 import {
@@ -64,6 +63,7 @@ import {
 import { makeRoutes, API } from "./routes.js";
 import { createAuditLogger, createRedactingLogger, auditPath, MAX_BYTES as MAX_AUDIT_BYTES } from "./util/audit.js";
 import { currentRunId, newRunId } from "./util/run-context.js";
+import { pluginDataDir } from "./util/data-dir.js";
 
 /** Where MCP server lives — exposed for tests / docs. */
 export const pathToConnect = mcpServerEntryPath(import.meta.url);
@@ -369,7 +369,7 @@ export function resolveWorkingDir(
   if (env.GHOST_WORKING_DIR && env.GHOST_WORKING_DIR.length > 0) {
     return env.GHOST_WORKING_DIR;
   }
-  return path.join(homedir(), ".dsh", "workspaces", binding.owner, binding.name);
+  return path.join(pluginDataDir(), "workspaces", binding.owner, binding.name);
 }
 
 /** Per-repository token file; the default keeps the historical path. */
@@ -430,7 +430,7 @@ export function buildRepoEntries(
       workingDir:
         configuredDir.length > 0
           ? configuredDir
-          : path.join(homedir(), ".dsh", "workspaces", extra.owner, extra.name),
+          : path.join(pluginDataDir(), "workspaces", extra.owner, extra.name),
       tokenFile: repoTokensPath(key),
       repoUrl: `https://github.com/${extra.owner}/${extra.name}.git`,
       preflight: extra.preflight,
@@ -461,7 +461,7 @@ export function mergeRepoCacheEntries(configured: RepoEntry[], cached: CachedRep
       allowlistPaths: [...repo.allowlistPaths],
       denylistPaths: [...repo.denylistPaths],
       workingDir:
-        base?.workingDir ?? path.join(homedir(), ".dsh", "workspaces", repo.owner, repo.name),
+        base?.workingDir ?? path.join(pluginDataDir(), "workspaces", repo.owner, repo.name),
       tokenFile: base?.tokenFile ?? repoTokensPath(repo.key),
       repoUrl: base?.repoUrl ?? `https://github.com/${repo.owner}/${repo.name}.git`,
       preflight: base?.preflight ?? { cmd: "", timeoutSeconds: 300 },
@@ -1598,7 +1598,15 @@ export function apply(
       { name: PLUGIN_DISPLAY_NAME, version: "0.1.0" },
       { capabilities: {} }
     );
-    (async () => {
+    let disposed = false;
+    const disposers: Array<() => void> = [];
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      for (const stop of disposers.splice(0).reverse()) stop();
+      return client.close().catch((err) => logger.warn(`mmw-tools: MCP shutdown failed: ${String(err)}`));
+    };
+    void (async () => {
       try {
         const transport = new StdioClientTransport({
           command: process.execPath,
@@ -1606,18 +1614,25 @@ export function apply(
           env: { ...extendedEnv(), ...mcpBindingEnv(binding, workingDir, brokerUrl, repoEntries) },
         });
         await client.connect(transport);
+        if (disposed) {
+          await client.close();
+          return;
+        }
         const { tools } = await client.request(
           { method: "tools/list" },
           ListToolsResultSchema
         );
+        if (disposed) {
+          await client.close();
+          return;
+        }
         logger.info(
           `mmw-tools: MCP server connected, ${tools.length} tool(s) discovered`
         );
-        const disposers: Array<() => void> = [];
         for (const tool of tools) {
           const publicName = publicToolName(tool.name);
-          const dispose = ctx.tools.register(
-            defineTool({
+          const stop = ctx.tools.register(
+            Object.assign(defineTool({
               name: publicName,
               description: tool.description ?? "",
               // Real per-property specs, converted from the MCP tool's
@@ -1687,24 +1702,25 @@ export function apply(
                 }
                 return { content: Array.isArray(result.content) ? result.content : [] };
               },
+            }), {
+              // Preserve the child schema for hosts that expose these tools as
+              // MCP directly; the DSH parameter projection above is narrower.
+              __mmwMcpInputSchema: tool.inputSchema,
             })
           );
-          disposers.push(dispose);
+          disposers.push(stop);
         }
-        return () => {
-          for (const d of disposers) d();
-          client.close().catch(() => {});
-        };
+
       } catch (err) {
-        logger.error(
+        if (!disposed) logger.error(
           `mmw-tools: failed to start MCP server: ${
             err instanceof Error ? err.message : String(err)
           }`
         );
-        return () => {};
+        await client.close().catch(() => {});
       }
     })();
-    return () => {};
+    return dispose;
   }, "mmw-tools: mcp bridge");
 }
 

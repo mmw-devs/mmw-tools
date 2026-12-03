@@ -7,13 +7,14 @@
  */
 import { readFile, unlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import path from "node:path";
+import { pluginDataDir } from "../util/data-dir.js";
 import { writePrivateJson } from "./session-store.js";
-const DEFAULT_TOKEN_FILE = path.join(homedir(), ".dsh", "dsh-mmw-tools-feishu.json");
 export function feishuTokenPath() {
     const override = process.env.DSH_MMW_TOOLS_FEISHU_TOKEN;
-    return override && override.length > 0 ? override : DEFAULT_TOKEN_FILE;
+    return override && override.length > 0
+        ? override
+        : path.join(pluginDataDir(), "dsh-mmw-tools-feishu.json");
 }
 export class FeishuAuthError extends Error {
     code;

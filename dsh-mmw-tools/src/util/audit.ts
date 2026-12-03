@@ -20,8 +20,8 @@
  *     the writer stringifies + redacts. There is no "raw" escape hatch.
  */
 import { appendFile, mkdir, rename, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import path from "node:path";
+import { pluginDataDir } from "./data-dir.js";
 
 import { redactTokens } from "./redaction.js";
 
@@ -29,7 +29,7 @@ import { redactTokens } from "./redaction.js";
 export function auditPath(): string {
   const override = process.env.DSH_GITHUB_ENGINEER_AUDIT;
   if (override !== undefined && override !== "") return override;
-  return path.join(homedir(), ".dsh", "dsh-mmw-tools-audit.jsonl");
+  return path.join(pluginDataDir(), "dsh-mmw-tools-audit.jsonl");
 }
 
 /** Rotate once the live file passes this size. */
