@@ -261,6 +261,20 @@ PR 不算安全修复。
 
 ## 9. 相关文档
 
+### Codex 宿主接入（2026-12-02）
+
+[`Codex 定向兼容层`](dsh-mmw-tools/codex/README.md) 加载同一 `apply`，按原顺序
+执行工作区与飞书策略检查。模型调用直接进入插件工具，不经过另一个 DSH Agent。
+会话身份由适配器生成，工作区显式固定，MCP metadata 不能替换身份或选择仓库。
+人工确认后重新检查门禁，缺少客户端确认能力时拒绝合并和关闭。
+
+Codex 使用独立状态目录并在子进程强制 broker 写路径；缺少凭据不会启用本地
+git/gh。正常 broker 合并由服务端检查 base 契约与 PR head，客户端不先用本地
+gh 读取契约。普通独立 MCP 的 legacy 模式仍保留原路径。公共目录入口见
+[`data-dir.ts`](dsh-mmw-tools/src/util/data-dir.ts)，决策见
+[`ADR-0002`](docs/ADR-0002-CODEX-COMPAT.md)。这不表示上文的懒启动、grace
+或跨服务 trace 缺口已经解决。
+
 - 当前契约矩阵：[`contracts/REFERENCE.md`](contracts/REFERENCE.md)
 - 契约说明：[`contracts/README.md`](contracts/README.md)
 - 目标状态机：[`mmw-tools-routing-state-machine.md`](mmw-tools-routing-state-machine.md)（target design，不是现状）

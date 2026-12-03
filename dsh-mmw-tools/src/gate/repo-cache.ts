@@ -8,8 +8,8 @@
  * profile `repos` list.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import path from "node:path";
+import { pluginDataDir } from "../util/data-dir.js";
 
 export interface CachedRepo {
   key: string;
@@ -36,7 +36,7 @@ export function repoRegistryCachePath(): string {
   const override = process.env.DSH_MMW_TOOLS_REPOS_CACHE;
   return override && override.length > 0
     ? override
-    : path.join(homedir(), ".dsh", "mmw-tools-repos.json");
+    : path.join(pluginDataDir(), "mmw-tools-repos.json");
 }
 
 function strings(value: unknown): string[] {

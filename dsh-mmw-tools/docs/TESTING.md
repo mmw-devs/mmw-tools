@@ -10,13 +10,16 @@ subprocess, which not every sandbox permits.
 |---|---|---|---|
 | Pure logic and shape | `pnpm check` | `git` on `PATH` for the read-cache mirror test | anywhere with git |
 | MCP server handshake | `pnpm test:smoke` | `child_process.spawn` with piped stdio | CI, normal terminal |
+| Codex compatibility host | `pnpm test:codex` (also in `pnpm check`) | piped subprocesses and loopback HTTP | CI, normal terminal |
 | Real git | `pnpm test:integration` | `git` on `PATH`, spawn with piped stdio | CI, normal terminal |
 | Real GitHub | none | a scratch repository, a Feishu login, and the broker | manual, see below |
 
 ### `pnpm check`
 
-Typecheck, namespace consistency, the in-process suites, and a pack-contents
-assertion. No network; the read-cache suite creates a temporary local git
+Typecheck, namespace consistency, the runtime suites, and a pack-contents
+assertion. No production credentials or GitHub writes are required; the startup
+drift check may read a public `AGENTS.md`. The Codex suite restricts its network
+to loopback HTTP and uses real stdio subprocesses. The read-cache suite creates a temporary local git
 repository to exercise the broker mirror, so `git` must be on `PATH`. Package metadata changes
 are covered by `check:namespace` (id/name/version) and `check:pack` (shipped
 file list); no runtime suite asserts `description` or `keywords`. Safe to run anywhere,
@@ -31,6 +34,7 @@ host validation.
 | Suite | Asserts |
 |---|---|
 | `tests/skills.test.mjs` | the skill catalog and `race-ops-ops` instructions |
+| `tests/codex-*.test.mjs` | actual DSH definitions through MCP, original gate ordering and refusal codes, instance isolation, local sign-in protection, installer configuration preservation, confirmation rechecks and isolated storage |
 | `tests/client-bundle.test.mjs` | the `__ModuleLoader__` shape of `lib/client.js` |
 | `tests/bundle-apply.test.mjs` | `apply()` registers its tools, routes and prompt section; disposers; idempotence |
 | `tests/feishu-gate.test.mjs` | authorization tables, repository-scoped `?repo=` requests and per-repository cache, gate decisions (including `pr_merge` / `pr_close` asks), refusal-code prefixes, token rotation and refresh |
@@ -54,9 +58,10 @@ host validation.
 
 ### `mcp-server` unit tests
 
-`mcp-server/tests/*.test.mjs` are plain Node scripts (no subprocess, no network)
-that import the built `mcp-server/dist/` modules and assert the server-side
-guards. `pnpm -C mcp-server test` runs them; the plugin's `pnpm check` does not,
+`mcp-server/tests/*.test.mjs` import the built `mcp-server/dist/` modules and
+assert the server-side guards. Most are in-process; broker-read tests use
+loopback HTTP and git, and lifecycle tests spawn the stdio child.
+`pnpm -C mcp-server test` runs them; the plugin's `pnpm check` does not,
 because they need the MCP build output.
 
 | Suite | Asserts |
@@ -67,16 +72,18 @@ because they need the MCP build output.
 | `tests/repo-status.test.mjs` | remote URL credential redaction (`redactRemoteUrl`) |
 | `tests/tools-list-schema.test.mjs` | the advertised `tools/list` input schemas |
 | `tests/broker-read.test.mjs` | the broker read path against a local fake broker: bundle clone/pull, base-SHA edit, PR list mapping, preview parsing; needs `git` and skips clone/pull when the sandbox blocks subprocesses |
+| `tests/broker-write-required.test.mjs` | required-broker mode refuses missing or partially written credentials without enabling legacy writes |
+| `tests/stdio-lifecycle.test.mjs` | the MCP child exits cleanly on stdin EOF and a broken stdout pipe, including a disconnect during initialization |
 
 ### `pnpm test:smoke`
 
 Starts `mcp-server/dist/index.js` as a real stdio child, performs the JSON-RPC
 handshake, and asserts `tools/list` advertises the MCP tools with object input
-schemas. It is the only suite that exercises `StdioServerTransport`.
+schemas. The lifecycle and Codex suites also exercise `StdioServerTransport`.
 
 ### `pnpm test:integration`
 
-The one suite that runs the tool bodies. It builds a throwaway repository in a
+This suite runs local git tool bodies. It builds a throwaway repository in a
 temp directory — a bare `origin.git`, a `seed` clone that pushes commits, and a
 `work` clone the tools operate on — then calls `repo_clone`, `repo_status`,
 `repo_read`, `repo_search`, `repo_edit`, `repo_pull`, and the `pr_create` guards
@@ -93,6 +100,18 @@ directly. It covers, among other things:
 calls `gh`, so it needs no network and no credentials.
 
 ### Real GitHub
+
+The Codex integration tests use only local fixture credentials and a loopback
+authorization/broker server. They start the original plugin and MCP child,
+exercise reads and broker writes, deny missing or revoked authorization and
+missing broker credentials, and test real MCP elicitation. The fixture forbids
+external fetches and local `gh` execution. This does not establish production
+account authorization or a real GitHub PR round trip.
+
+The required-broker regression in the MCP project separately verifies that
+credential disappearance and partial files cannot reactivate local writes.
+The same `pnpm check` invocation runs the Codex tests on every existing CI OS;
+the additional local tests require subprocess and loopback permissions.
 
 Not automated. A full round trip needs a scratch repository, a Feishu login, and
 the deployed broker. A human opens the `MMW Tools` settings section, completes

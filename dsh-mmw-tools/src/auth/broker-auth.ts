@@ -19,7 +19,7 @@
 import { unlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { homedir } from "node:os";
+import { pluginDataDir } from "../util/data-dir.js";
 
 import { BrokerClient, BrokerError } from "./broker-client.js";
 import { maskToken, writePrivateJson } from "./session-store.js";
@@ -344,10 +344,10 @@ export class BrokerAuth {
 
 /** Default location the MCP child is told to read. */
 export function installationTokenPath(): string {
-  return path.join(homedir(), ".dsh", "dsh-mmw-tools-installation.json");
+  return path.join(pluginDataDir(), "dsh-mmw-tools-installation.json");
 }
 
 /** Where the child reads the identity credential for broker-proxied writes. */
 export function writeAuthPath(): string {
-  return path.join(homedir(), ".dsh", "dsh-mmw-tools-write-auth.json");
+  return path.join(pluginDataDir(), "dsh-mmw-tools-write-auth.json");
 }

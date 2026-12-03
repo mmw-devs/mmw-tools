@@ -16,6 +16,10 @@ mmw-tools-auth/          飞书授权核心 + agent 路由表
 contracts/               共享工具目录 / 角色 / golden 路由表
 ```
 
+Codex 使用同一插件的[定向 MCP 兼容层](dsh-mmw-tools/codex/README.md)：
+Codex 直接调用工具，适配器加载原插件并保留其工作区与飞书门禁，不启动另一个
+DSH Agent。本地安装、浏览器登录和确认能力要求见该文档。
+
 ## 插件
 
 **`dsh-mmw-tools`** —— broker 中介的 GitHub App 认证、MCP 工具、两个原生工具
@@ -96,6 +100,7 @@ Markdown 就能执行。这种重复是故意的，也有文档记录：见
 | `.dsh/skills/docs-ssot/SKILL.md` | 语义化文档更新流程和 `Doc-Impact` 记录格式。 |
 | `scripts/doc-map.json` | 文档到源码的映射，以及影响检查使用的状态标签。 |
 | `dsh-mmw-tools/` | 插件：DSH bundle、stdio MCP server、设置面板、测试。 |
+| `dsh-mmw-tools/codex/` | Codex 的本地 MCP 宿主适配器、登录页与安装器。 |
 | `mmw-tools-auth/` | 飞书 H5 授权核心：OAuth、成员、角色、plugin token、路由表。见 [`mmw-tools-auth/README.md`](mmw-tools-auth/README.md)。 |
 | `mmw-tools-auth/deploy/` | systemd/nginx/TLS 安装、经验证的 SQLite 快照、健康检查 timer、回滚。见 [`deploy/README.md`](mmw-tools-auth/deploy/README.md)。 |
 | `dsh-mmw-tools/README.md` | 插件 README——安装、配置、工具、安全模型。 |
@@ -185,6 +190,7 @@ node mmw-tools-auth/tests/run.mjs
 node --test scripts/prune-merged-branches.test.mjs
 cd dsh-mmw-tools
 pnpm check                    # typecheck、namespace 和全量测试
+pnpm test:codex               # 可单独运行 Codex 宿主和 stdio 集成验证
 cd mcp-server && pnpm test    # MCP guard 和 schema 套件
 ```
 

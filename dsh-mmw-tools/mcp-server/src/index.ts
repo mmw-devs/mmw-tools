@@ -578,4 +578,21 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 });
 
 const transport = new StdioServerTransport();
+let closing = false;
+function closeInput(error?: NodeJS.ErrnoException): void {
+  if (closing) return;
+  closing = true;
+  if (error && error.code !== "EPIPE") {
+    console.error("MCP output failed:", error.message);
+    process.exitCode = 1;
+  }
+  void server.close().catch((err) => {
+    console.error("MCP shutdown failed:", (err as Error).message);
+    process.exitCode = 1;
+  });
+}
+// The SDK watches stdin errors but not stdout errors or stdin EOF. A host
+// can disconnect during initialization, before the first response is sent.
+process.stdout.on("error", closeInput);
+process.stdin.once("end", () => closeInput());
 await server.connect(transport);

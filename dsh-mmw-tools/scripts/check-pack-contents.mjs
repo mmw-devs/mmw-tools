@@ -159,6 +159,13 @@ const REQUIRED = [
   "LICENSE",
   "README.md",
   "CHANGELOG.md",
+  ".codex-plugin/plugin.json",
+  "codex/host.mjs",
+  "codex/server.mjs",
+  "codex/config.mjs",
+  "codex/web.mjs",
+  "codex/install.mjs",
+  "skills/mmw-tools-setup/SKILL.md",
 ];
 
 /** npm always packs these regardless of `files` / ignore rules. */

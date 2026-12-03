@@ -18,6 +18,7 @@ description: 当源码改动触发文档影响检查、需要修改 AGENTS.md �
 - 你要调整文档状态标签（`living` / `target design` / `historical`），或把 `target design` 的某部分标为已实现：同步检查 `docs/DOCUMENTATION.md` 的表格与正文里的“尚未实现”清单。
 - 你要为跨模块的产品决策写一份 `docs/ADR-*.md` 提案：用 `target design`，写明被否的选项与尚未实现的部分。
 - 你要新增或重命名工具、operation：命名是契约的一部分，先看 [`docs/TOOL-NAMING.md`](../../../docs/TOOL-NAMING.md)。
+- 新增宿主兼容层时，区分传输适配与业务契约：核对原授权、工作区、确认与凭据边界是否被保留，并把宿主差异登记到 owning 文档。
 
 ## 输入
 

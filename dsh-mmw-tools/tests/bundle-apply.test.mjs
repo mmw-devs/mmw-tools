@@ -66,6 +66,8 @@ function truthy(value, label) {
 /*  Stub DSH ctx                                                  */
 /* ============================================================== */
 
+const liveEffects = new Set();
+
 function makeCtx() {
   const toolDefs = [];
   const routes = [];
@@ -120,28 +122,19 @@ function makeCtx() {
       if (existingIdx >= 0) {
         // Same label, still alive: cordis returns the existing
         // disposer without re-running the body.
-        const existing = effectFns[existingIdx];
-        return () => {
-          try {
-            if (typeof existing.fn === "function") existing.fn();
-          } catch {
-            // ignore
-          }
-          const idx = effectFns.findIndex((e) => e.label === label);
-          if (idx >= 0) effectFns.splice(idx, 1);
-        };
+        return effectFns[existingIdx].fn;
       }
-      effectFns.push({ label, fn });
+      const record = { label, fn: null };
+      effectFns.push(record);
       const disposer = fn();
-      return () => {
-        try {
-          if (typeof disposer === "function") disposer();
-        } catch {
-          // ignore disposal errors in tests
-        }
-        const idx = effectFns.findIndex((e) => e.label === label);
+      record.fn = () => {
+        if (!liveEffects.delete(record)) return;
+        const idx = effectFns.indexOf(record);
         if (idx >= 0) effectFns.splice(idx, 1);
+        return typeof disposer === "function" ? disposer() : undefined;
       };
+      liveEffects.add(record);
+      return record.fn;
     },
     logger: {
       info: (msg) => logLines.info.push(msg),
@@ -246,9 +239,9 @@ console.log("\n--- Test 4: effect disposers ---");
   const ctx = makeCtx();
   apply(ctx, TEST_CONFIG);
   truthy(ctx.captured.effectFns.length >= 5, `at least 5 effects (got ${ctx.captured.effectFns.length})`);
-  for (const e of ctx.captured.effectFns) {
+  for (const e of [...ctx.captured.effectFns]) {
     try {
-      e.fn();
+      await e.fn();
       ok(`disposer callable: ${e.label}`);
     } catch (err) {
       bad(`disposer ${e.label}`, `threw: ${(err).message}`);
@@ -286,7 +279,7 @@ console.log("\n--- Test 6: MCP spawn + tools re-publish ---");
   // plus the MCP SDK can take well over one second there.
   const isMcpTool = (t) => t.name.startsWith("mcp__") && t.name !== "mcp__mmw-tools__select_repo";
   const mcpNames = () => ctx.captured.toolDefs.filter(isMcpTool);
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + 60_000;
   while (mcpNames().length === 0 && Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -298,10 +291,10 @@ console.log("\n--- Test 6: MCP spawn + tools re-publish ---");
     const errors = ctx.captured.logLines.error;
     const spawnBlocked = errors.some((e) => /EPERM|EACCES|sandbox|spawn/i.test(e));
     if (spawnBlocked) {
-      console.log("  SKIP  MCP spawn blocked by sandbox (no MCP tools after 10s)");
+      console.log("  SKIP  MCP spawn blocked by sandbox (no MCP tools after startup deadline)");
       pass++; // count as pass
     } else {
-      bad("MCP tools registered", `none after 10s; errors: ${errors.join(" | ") || "(none)"}`);
+      bad("MCP tools registered", `none before startup deadline; errors: ${errors.join(" | ") || "(none)"}`);
     }
   } else {
     truthy(true, `${registered.length} MCP tools registered`);
@@ -407,10 +400,7 @@ console.log("\n--- Test 8: MCP entry path ---");
 
 console.log(`\n${pass} pass, ${fail} fail`);
 
-// Exit explicitly. Test 6 calls apply(), which spawns the MCP server as
-// a real child process; that child's stdio pipes keep Node's event loop
-// alive, and the bundle's bridge effect installs its own disposer inside
-// an async IIFE that this test cannot reach. Without an explicit exit
-// the suite prints its results and then hangs — which is exactly what
-// happened on the first CI run.
-process.exit(fail > 0 ? 1 : 0);
+// Exercise the real effect cleanup, including MCP children still starting.
+// A leaked child keeps this process alive and fails the enclosing CI job.
+for (const effect of [...liveEffects].reverse()) await effect.fn();
+process.exitCode = fail > 0 ? 1 : 0;
