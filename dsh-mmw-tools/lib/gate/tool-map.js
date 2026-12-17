@@ -32,6 +32,7 @@ export const TOOL_MAP = {
     "mcp__mmw-tools__pr_close": { toolId: "race-ops", operationId: "race-ops.pr_close", risk: "write" },
     "mcp__mmw-tools__pr_list": { toolId: "race-ops", operationId: "race-ops.pr_list", risk: "read" },
     "mcp__mmw-tools__pr_preview": { toolId: "race-ops", operationId: "race-ops.pr_preview", risk: "read" },
+    "mcp__mmw-tools__pr_review": { toolId: "race-ops", operationId: "race-ops.pr_review", risk: "write" },
     "mcp__mmw-tools__pr_merge": { toolId: "race-ops", operationId: "race-ops.pr_merge", risk: "write" },
     mmw_tools_run: { toolId: "race-ops", operationId: "race-ops.mmw_tools_run", risk: "read" },
     mmw_tools_status: {

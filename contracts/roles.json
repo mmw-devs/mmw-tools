@@ -9,7 +9,7 @@
     {
       "id": "editor",
       "title": "编辑",
-      "description": "编辑：在只读基础上拉取/编辑工作副本并创建 PR；不能合并。"
+      "description": "编辑：在只读基础上拉取/编辑工作副本、创建 PR 并记录审核结论；不能合并。"
     },
     {
       "id": "operator",

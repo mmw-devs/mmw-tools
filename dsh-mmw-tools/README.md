@@ -2,7 +2,7 @@
 
 这是一个 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件，让 DSH agent 在**一个已注册的 GitHub 仓库**里，按仓库自己发布的规则工作：读 `AGENTS.md`，只改 allowlist 中的路径，每次提交前跑 pre-flight，开 pull request，展示托管预览，并且只有操作者确认后才合并或关闭。一个 profile 可以服务多个已注册仓库；每个会话用 `select_repo` 绑定其中一个。
 
-认证由 broker 中介：**飞书登录是唯一的用户凭据**，不需要 GitHub 账号。broker 验证飞书身份后，用自己的 GitHub App installation 签出一个短期、**只读**的 token；写操作走 broker 的 `/v1/write/*` 代理，代理会逐次重新校验 operation，并把写 token 留在 broker 内存里。不需要 webhook，操作者机器也不需要公网 IP。`pr_merge` 会请求宿主确认，并要求一次性 broker approval 绑定 PR head SHA；`pr_close` 会请求宿主确认并检查分支归属，但不需要这个 approval nonce。
+认证由 broker 中介：**飞书登录是唯一的用户凭据**，不需要 GitHub 账号。broker 验证飞书身份后，用自己的 GitHub App installation 签出一个短期、**只读**的 token；写操作走 broker 的 `/v1/write/*` 代理，代理会逐次重新校验 operation，并把写 token 留在 broker 内存里。不需要 webhook，操作者机器也不需要公网 IP。`pr_review`、`pr_merge` 会请求宿主确认；`pr_merge` 还要求一次性 broker approval 绑定 PR head SHA；`pr_close` 会请求宿主确认并检查分支归属，但不需要这个 approval nonce。
 
 ```
 agent ──▶ select_repo ──▶ 把会话绑定到一个已注册仓库
@@ -11,6 +11,7 @@ agent ──▶ select_repo ──▶ 把会话绑定到一个已注册仓库
        ──▶ repo_edit ──▶ allowlist 校验 + preflight + commit
        ──▶ pr_create ──▶ push content/* + 开 PR
        ──▶ pr_preview ──▶ 操作者审阅的预览 URL
+       ──▶ pr_review ──▶ 记录审核结论（approve / request_changes）
        ──▶ pr_merge ──▶ 操作者在 UI 确认后合并
        ──▶ pr_close ──▶ 同样确认后关闭，不合并
 ```
@@ -25,7 +26,7 @@ agent 对运维仓库的修改通常以两种方式失败：改了不该改的�
 - **Denylist 优先于 allowlist** —— 同时命中两者的路径会被拒绝。
 - **分支前缀** —— 提交只能落在 `content/*`，否则不会落地。
 - **Pre-flight** —— `repo_edit` 运行配置里的命令，失败就回滚工作树。
-- **合并和关闭是受门禁的，不自动执行。** `pr_merge` 和 `pr_close` 在运行前请求操作者在 UI 中确认；`mergeStateStatus`（GitHub 自己的判断）仍然决定是否允许合并。
+- **审核、合并和关闭是受门禁的，不自动执行。** `pr_review`、`pr_merge` 和 `pr_close` 在运行前请求操作者在 UI 中确认；`pr_review` 以审核人的飞书身份把结论写入 PR，`mergeStateStatus`（GitHub 自己的判断）仍然决定是否允许合并。
 
 ## 它不做什么
 
@@ -44,7 +45,7 @@ agent 对运维仓库的修改通常以两种方式失败：改了不该改的�
 | `git` | 在 `PATH` 中——安装和插件自己的 clone 都需要 |
 | `npm` | 默认 pre-flight / bootstrap 命令是 `npm run validate` / `npm ci`。macOS 和 Linux 上由 `execFile` 直接执行（POSIX 的 shebang 可执行）；Windows 上通过 shell 执行，因为那里的 `npm` 是 `npm.cmd` |
 | `gh` | 仅在没有 broker 读/写凭据的本地回退路径中使用。正常飞书路径不需要 `gh` |
-| GitHub 账号 | **不需要。** broker 用自己的 App installation 认证到 GitHub。用户只需要一个飞书身份，其角色覆盖要用的 operation：编辑工作用 `repo_read` / `repo_edit` / `pr_create` / `pr_close`，合并用 `pr_merge` |
+| GitHub 账号 | **不需要。** broker 用自己的 App installation 认证到 GitHub。用户只需要一个飞书身份，其角色覆盖要用的 operation：编辑工作用 `repo_read` / `repo_edit` / `pr_create` / `pr_review` / `pr_close`，合并用 `pr_merge` |
 | 网络 | 运行时只需访问 `https://race-ops-broker.mmw-team.icu` 和 `https://mmw-tools.mmw-team.icu`。`repo_clone` / `repo_pull` / base SHA / `pr_list` / `pr_preview` 都由 broker 代做，客户端不需要 `github.com` 或 `api.github.com`；只有浏览器里的飞书登录仍会跳转 GitHub |
 
 操作者机器上不需要 OAuth App、client id 或 client secret：认证走 broker（见 `docs/AUTH-BROKER.md`），登录 token 在 broker 那里换成短期 installation token。
@@ -84,7 +85,7 @@ git+https://github.com/mmw-devs/mmw-tools.git#path:/dsh-mmw-tools
 - `repo_pull` 下载同一个 bundle，fetch 后重置本地分支；
 - `repo_edit` 的 base SHA、`pr_list`、`pr_preview` 都走 broker；
 - `repo_read` / `repo_search` / `repo_status` 只读本地 checkout，完全离线；
-- `pr_create` / `pr_close` / `pr_merge` 本来就是 broker 写代理。
+- `pr_create` / `pr_review` / `pr_close` / `pr_merge` 本来就是 broker 写代理。
 
 broker 侧需要开启读代理（`BROKER_READ_ENABLED=true` 与
 `BROKER_READ_CACHE_DIR`），并在磁盘上保留每个仓库的 bare mirror。端点、缓存与
@@ -150,11 +151,12 @@ dsh plugin --profile <profile> add dsh-mmw-tools
 你：先读一下 mmw_tools_run 里的规则，再把 public/data.json 里的 X 改成 Y，
     跑 validation，然后开一个 PR。
 
-agent：select_repo → mmw_tools_run → repo_read → repo_edit → pr_create
+agent：select_repo → mmw_tools_run → repo_read → repo_edit → pr_create → pr_review
 ```
 
 - `pr_create` 默认开 **draft** PR。如果你要 ready 的 PR，明确说出来。
 - “看一下 PR #12 的预览和检查”会走 `pr_preview`。
+- “批准 PR #12”或“要求修改 PR #12”会走 `pr_review`：宿主先请你确认，结果以你的飞书身份写入 PR，提交人不能审核自己的 PR。
 - “合并 PR #12”会走 `pr_merge`：宿主先请你确认，然后 broker 检查 base 分支契约，并返回一个绑定 head SHA 的一次性 approval。
 - “关闭 PR #12”会走 `pr_close`：宿主先请你确认，broker 允许分支作者、`operator` 或 `admin` 关闭。
 - 如果调用因为工作区原因被拒，先运行 `mmw_tools_status` 看 `workspace` 模式，再决定是否换目录或换仓库。
@@ -191,7 +193,7 @@ repos:                               # 可选；额外的仓库
 
 `repoBinding` 永远是第一个（默认）仓库。每个 `repos` 条目用相同字段合并，省略的字段回退到默认值。会话必须先调用 `mcp__mmw-tools__select_repo`，之后不能再切换仓库。插件把选中的 `owner/name` 通过 `_meta.mmwRepo` 和 `MMW_REPOS` 传给 MCP 子进程；每个仓库有自己的工作副本和 installation-token 文件（`~/.dsh/dsh-mmw-tools-installation-<owner>-<name>.json`）。broker 的 token 请求带 `?repo=`，所以签出的 token 绑定所选仓库，而不是默认仓库。
 
-启用飞书后，auth core 的仓库注册表（`GET /v1/agent/repos`，在 **Admin → 仓库注册表** 管理）是仓库坐标的权威；写规则来自该仓库 base 分支上的 `.dsh-mmw-tools.yaml`。`select_repo` 绑定前先刷新注册表，拒绝没有启用的仓库。然后它读取该仓库的 grants（`GET /v1/agent/routes?repo=`），如果成员在那里没有 `select_repo` 角色就拒绝绑定；业务调用使用同一张按仓库的表，所以所选仓库没有授权的成员拿到的是空 operation 表，而不是全局角色集。Grants 在 **Admin → 成员 → 仓库授权** 按成员编辑。
+启用飞书后，auth core 的仓库注册表（`GET /v1/agent/repos`，在 **Admin → 仓库注册表** 管理）是仓库坐标的权威；写规则来自该仓库 base 分支上的 `.dsh-mmw-tools.yaml`。该规则文件还可以设置 `requireFeishuIdentity`（写操作与 PR 必须带飞书提交人身份）和 `requireReviewApproval`（由机器人提交的 PR 合并前需要非提交人的批准、且当前提交不能有请求修改）。`select_repo` 绑定前先刷新注册表，拒绝没有启用的仓库。然后它读取该仓库的 grants（`GET /v1/agent/routes?repo=`），如果成员在那里没有 `select_repo` 角色就拒绝绑定；业务调用使用同一张按仓库的表，所以所选仓库没有授权的成员拿到的是空 operation 表，而不是全局角色集。Grants 在 **Admin → 成员 → 仓库授权** 按成员编辑。
 规则文件通过 broker 读取（`GET /repo-policy?repo=`），从不直接从 GitHub 读。文件缺失、非法或不可达都会让选择失败，返回 `[mmw_policy_unavailable]`；绝不会回退到 profile 里的副本。解析出的 allow/deny 列表、`branchPrefix`、`preflight` 和 `bootstrap` 会覆盖内存条目，并缓存给 MCP；MCP 每次调用重新读取缓存。
 因为 DSH 在加载时同步注册工具，最后一次成功刷新会缓存到 `~/.dsh/mmw-tools-repos.json`（0600），下次启动覆盖到 profile 上；因此在 admin UI 新增的仓库要等插件 reload 后才出现。没有启用飞书的 profile 继续使用 profile 文件里的 `repos`。
 
@@ -232,7 +234,7 @@ repos:                               # 可选；额外的仓库
 
 ## 飞书授权
 
-工具目录以工具为中心：每个工具声明 `roles` 和 `requiredPermissions`；没有 role → permission 表。Operation 可以覆盖工具的 roles，`race-ops` 用这个能力形成阶梯：`viewer` 读，`editor` 写、开 PR、关自己的 PR，`operator` / `admin` 还能合并和关闭任何 PR。`pr_merge` 和 `pr_close` 都会问宿主；`pr_merge` 还需要一次性 broker approval，绑定 PR head SHA。宿主确认是 UI 门，不是安全边界：能读 write-auth 文件的本地进程可以自己调用 approval endpoint。
+工具目录以工具为中心：每个工具声明 `roles` 和 `requiredPermissions`；没有 role → permission 表。Operation 可以覆盖工具的 roles，`race-ops` 用这个能力形成阶梯：`viewer` 读，`editor` 写、开 PR、记录审核结论、关自己的 PR，`operator` / `admin` 还能合并和关闭任何 PR。`pr_review`、`pr_merge` 和 `pr_close` 都会问宿主；`pr_merge` 还需要一次性 broker approval，绑定 PR head SHA。宿主确认是 UI 门，不是安全边界：能读 write-auth 文件的本地进程可以自己调用 approval endpoint。
 broker 在签发 approval 前，以及合并前，都从 **base** 分支读 `contract/operations.json`；修改这个文件的 PR 会被拒绝（`contract-changed`），op-log `command` 所在级别是 `agentMerge: false`（`race-ops` 的 L1/L3）也会被拒绝（`agent-merge-denied`）。同一份契约由 `COMMANDS.md` 生成。没有这个文件的仓库不受影响。旧的 in-MCP 合并路径（只在没有 broker 写凭据时使用）仍然读 PR head 的契约。`mmw_tools_status` 是 `always: true`。
 
 调用时插件会：
@@ -241,7 +243,7 @@ broker 在签发 approval 前，以及合并前，都从 **base** 分支读 `con
 2. 用 `~/.dsh/dsh-mmw-tools-feishu.json` 里的 plugin token 拉取 `GET /v1/agent/routes`（缓存 60 秒；写操作把表的最长年龄压到 15 秒，让被撤销的写者尽快失效）；
 3. 只有 `allowedOperations` 包含 operation id 才放行；tool-level 的 `allowed` 列表是 v1 兼容回退；
 4. 否则返回拒绝，消息以括号里的稳定 code 开头——缺少 operation 是 `[mmw_route_denied]`，token 问题是 `[mmw_auth_required]` / `[mmw_session_expired]`，表拉不到是 `[mmw_policy_unavailable]`，未知自有工具是 `[mmw_contract_mismatch]`；前缀后的中文是给人看的。`mmw_tool_unavailable` 是 transport-level code，不由这个门禁发出；
-5. 对 `pr_merge` 和 `pr_close`，只在策略检查之后才问操作者。
+5. 对 `pr_review`、`pr_merge` 和 `pr_close`，只在策略检查之后才问操作者。
 
 plugin token 进入最后一天后会自动轮换：一个六小时一次的 watchdog 调用 `POST /v1/session/refresh`，auth core 撤销旧 token，本地记录替换成轮换后的 token。轮换不会删除并发请求写入的替代 token。
 
@@ -251,10 +253,10 @@ plugin token 进入最后一天后会自动轮换：一个六小时一次的 wat
 
 | 路由表中的 operations | 客户端 token |
 |---|---|
-| `repo_read` / `repo_edit` / `pr_create` / `pr_close` / `pr_merge` 中任意一个 | `contents: read`、`pull_requests: read` |
+| `repo_read` / `repo_edit` / `pr_create` / `pr_review` / `pr_close` / `pr_merge` 中任意一个 | `contents: read`、`pull_requests: read` |
 | 都没有 | 拒绝（`feishu-no-access`） |
 
-写操作逐次代理，从不为客户端铸造：`repo_edit`、`pr_create`、`pr_close` 和 `pr_merge` 走 `POST /v1/write/*`，代理在使用只存在于 broker 内存里的写 token 之前，会重新校验确切的 operation。插件把用于这些调用的飞书 plugin token 存到 `~/.dsh/dsh-mmw-tools-write-auth.json`（权限 `0600`）；MCP 子进程读取它并发送 `X-MMW-Feishu-Token`。请求形状和 approval nonce 见 `docs/AUTH-BROKER.md` §13。
+写操作逐次代理，从不为客户端铸造：`repo_edit`、`pr_create`、`pr_review`、`pr_close` 和 `pr_merge` 走 `POST /v1/write/*`，代理在使用只存在于 broker 内存里的写 token 之前，会重新校验确切的 operation。插件把用于这些调用的飞书 plugin token 存到 `~/.dsh/dsh-mmw-tools-write-auth.json`（权限 `0600`）；MCP 子进程读取它并发送 `X-MMW-Feishu-Token`。请求形状和 approval nonce 见 `docs/AUTH-BROKER.md` §13。
 
 正是 broker 侧的校验，让飞书登录成为安全边界，而不只是客户端门禁。
 

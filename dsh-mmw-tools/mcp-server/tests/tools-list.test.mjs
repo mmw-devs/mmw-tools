@@ -3,7 +3,7 @@
  *
  * Starts the MCP server as a real stdio child process, performs the
  * JSON-RPC handshake, and asserts that `tools/list` advertises the
- * eleven tools with object input schemas.
+ * twelve tools with object input schemas.
  *
  * This is the only suite that proves the server *starts*: every other
  * MCP-side test imports the compiled modules in-process and therefore
@@ -32,6 +32,7 @@ const EXPECTED = [
   "pr_preview",
   "pr_list",
   "pr_merge",
+  "pr_review",
   "repo_clone",
   "repo_edit",
   "repo_pull",
@@ -177,7 +178,7 @@ const tools = toolsResp?.result?.tools ?? [];
 check(Array.isArray(tools), "result.tools is an array");
 
 const names = tools.map((t) => t.name).sort();
-check(names.length === 11, `tools/list advertises 11 tools (got ${names.length})`, names.join(", "));
+check(names.length === 12, `tools/list advertises 12 tools (got ${names.length})`, names.join(", "));
 for (const name of EXPECTED) {
   check(names.includes(name), `${name} advertised`);
 }

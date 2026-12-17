@@ -1,6 +1,6 @@
 {
   "contractVersion": 2,
-  "catalogRevision": "sha256:b366edb81d5f59f2d73ca04013e6444bcb1112bc220d406121bda9c6561c8119",
+  "catalogRevision": "sha256:7ab1b28d37e27496eb97b570308fab2e55e0aa259ef47ab3ff9b88133dcd4cb5",
   "policyRevision": 42,
   "ttlSeconds": 60,
   "allowed": [

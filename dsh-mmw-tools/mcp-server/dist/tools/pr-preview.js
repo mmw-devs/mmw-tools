@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { GithubRefusedError } from "../guard.js";
 import { brokerRead, brokerReadEnabled } from "../broker-read.js";
+import { derivePrStatus } from "./review-types.js";
 const execFileAsync = promisify(execFile);
 /** The hosting integration that publishes previews for this repository. */
 const PREVIEW_CHECK_NAME = "Cloudflare Pages";
@@ -100,6 +101,9 @@ async function viewPrThroughBroker(cfg, repo, number) {
         headRefOid: typeof head.sha === "string" ? head.sha : "",
         headRefName: typeof head.ref === "string" ? head.ref : "",
         url: typeof pr.html_url === "string" ? pr.html_url : "",
+        merged: Boolean(pr.merged_at),
+        reviewState: data.review_state,
+        reviewIdentity: data.review_identity,
     };
 }
 /**
@@ -145,6 +149,13 @@ export async function prPreview(input, cfg) {
     const hasPreview = Boolean(snapshot.branchPreviewUrl ?? snapshot.previewUrl);
     return {
         number: view.number,
+        status: derivePrStatus({
+            state: view.state,
+            draft: view.isDraft,
+            mergeState: view.mergeStateStatus,
+            merged: view.merged,
+            reviewState: view.reviewState,
+        }),
         state: view.state,
         is_draft: view.isDraft,
         merge_state: view.mergeStateStatus ?? "UNKNOWN",
@@ -158,5 +169,9 @@ export async function prPreview(input, cfg) {
         note: hasPreview
             ? "分支预览会随新提交变化；给用户看 branch_preview_url。"
             : `还没有预览：${PREVIEW_CHECK_NAME} 的 check 尚未产出链接（等了 ${waited}s）。CI 跑完后用更大的 wait_seconds 再查一次。`,
+        ...(view.reviewState !== undefined ? { review_state: view.reviewState } : {}),
+        ...(view.reviewIdentity !== undefined
+            ? { review_identity: view.reviewIdentity }
+            : {}),
     };
 }

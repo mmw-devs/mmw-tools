@@ -23,6 +23,7 @@
 > 的写操作会继续沿用旧身份的凭据。
 > 2026-11-13 补记：Policy 现在带仓库维度。`select_repo` 在绑定前刷新注册表并读
 > `GET /v1/agent/routes?repo=`；业务调用必须已有会话仓库，且只使用该仓库的
+> 2026-12-18 补记：工具目录新增 `pr_review`（审核记录写入，宿主确认后执行）。仓库可在 `.dsh-mmw-tools.yaml` 中要求飞书提交人身份与审核批准；broker 在写操作和合并时校验，`pr_create`/`pr_list`/`pr_preview` 返回审核状态。
 > grants 派生的表。无授予为空表，不回退全局角色；跨仓库响应按
 > `[mmw_contract_mismatch]` 拒绝。
 

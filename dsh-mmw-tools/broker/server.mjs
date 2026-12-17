@@ -105,6 +105,7 @@ function loadConfig() {
     denylistPaths: splitList(process.env.BROKER_DENYLIST_PATHS),
     baseBranch: process.env.BROKER_BASE_BRANCH ?? "main",
     branchPrefix: process.env.BROKER_BRANCH_PREFIX ?? "content/",
+    botLogin: `${(process.env.GITHUB_APP_SLUG ?? "mmw-tools-app").trim()}[bot]`,
     ownershipFile: (process.env.BROKER_OWNERSHIP_FILE ?? "").trim(),
     audit: makeAudit((process.env.BROKER_AUDIT_LOG ?? "").trim()),
     privateKeyPem: readFileSync(envOrDie("GITHUB_APP_PRIVATE_KEY_PATH"), "utf8"),
@@ -468,6 +469,7 @@ export function createBrokerServer(core, opts = {}) {
         if (op === "repo_edit") result = await core.writeRepoEdit(args);
         else if (op === "pr_create") result = await core.writePrCreate(args);
         else if (op === "pr_close") result = await core.writePrClose(args);
+        else if (op === "pr_review") result = await core.writePrReview(args);
         else if (op === "pr_merge/approval") result = await core.approvePrMerge(args);
         else if (op === "pr_merge") result = await core.writePrMerge(args);
         else throw new BrokerRefused("not-found", "no such write endpoint", 404);

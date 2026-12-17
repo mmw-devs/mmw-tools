@@ -32,6 +32,7 @@ const { repoPull } = await import(pathToFileURL(path.join(DIST, "repo-pull.js"))
 const { repoEdit } = await import(pathToFileURL(path.join(DIST, "repo-edit.js")).href);
 const { prList } = await import(pathToFileURL(path.join(DIST, "pr-list.js")).href);
 const { prPreview } = await import(pathToFileURL(path.join(DIST, "pr-preview.js")).href);
+const { prReview } = await import(pathToFileURL(path.join(DIST, "pr-review.js")).href);
 
 let pass = 0;
 let fail = 0;
@@ -131,6 +132,25 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (url.pathname === "/v1/write/pr_review") {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      requests[requests.length - 1].body = JSON.parse(body);
+      json(res, 200, {
+        repository: "mmw-devs/ffxiv-race-ops",
+        pr_number: 31,
+        head_sha: "abc123",
+        verdict: "approve",
+        reviewer: { id: "ou_reviewer", name: "审核人" },
+        review_url: "https://github.com/mmw-devs/ffxiv-race-ops/pull/31#pullrequestreview-1",
+        comment_url: "https://github.com/mmw-devs/ffxiv-race-ops/pull/31#issuecomment-1",
+        review_state: { head_sha: "abc123", status: "approved", approved: true, approvals: [], changes_requested: [], latest: [] },
+        idempotent: false,
+      });
+    });
+    return;
+  }
   if (url.pathname === "/v1/read/pulls") {
     json(res, 200, {
       repository: "mmw-devs/ffxiv-race-ops",
@@ -141,8 +161,12 @@ const server = http.createServer((req, res) => {
           state: "open",
           head: { ref: "content/read-proxy" },
           base: { ref: "main" },
+          draft: false,
+          mergeable_state: "clean",
           html_url: "https://github.com/mmw-devs/ffxiv-race-ops/pull/31",
           created_at: "2026-11-14T00:00:00Z",
+          review_state: { head_sha: "abc123", status: "approved", approved: true, approvals: [], changes_requested: [], latest: [] },
+          review_identity: { member_id: "ou_submitter", member_name: "提交人", repo: "mmw-devs/ffxiv-race-ops", head_branch: "content/read-proxy" },
         },
       ],
     });
@@ -281,6 +305,22 @@ try {
   eq(list.items.length, 1, "prList maps the broker rows");
   eq(list.items[0].head_branch, "content/read-proxy", "prList maps head.ref");
   eq(list.items[0].base_branch, "main", "prList maps base.ref");
+  eq(list.items[0].status, "可合并", "prList derives the review/merge status from broker rows");
+  eq(list.items[0].review_state?.status, "approved", "prList keeps the broker review state");
+
+  const review = await prReview(
+    { pr_number: 31, verdict: "approve", message: "内容与预览一致" },
+    {
+      workingDir: tmp,
+      repoOwner: "mmw-devs",
+      repoName: "ffxiv-race-ops",
+      ...broker,
+    }
+  );
+  eq(review.verdict, "approve", "prReview returns the broker verdict");
+  const reviewWrite = requests.find((r) => r.path === "/v1/write/pr_review");
+  eq(reviewWrite?.body?.pr_number, 31, "prReview sends the PR number");
+  eq(reviewWrite?.body?.message, "内容与预览一致", "prReview forwards the review message");
 
   const preview = await prPreview(
     { pr_number: 31, wait_seconds: 0 },
@@ -295,7 +335,7 @@ try {
   eq(preview.branch_preview_url, "https://branch.pages.dev/", "prPreview parses the branch preview");
   eq(preview.checks.length, 1, "prPreview returns the check summary");
   eq(requests.filter((r) => r.path === "/v1/read/base-sha").length > 0, true, "repoEdit used the broker base-sha");
-  eq(requests.every((r) => r.method === "GET" || r.path === "/v1/write/repo_edit"), true, "only reads plus the one edit POST");
+  eq(requests.every((r) => r.method === "GET" || r.path === "/v1/write/repo_edit" || r.path === "/v1/write/pr_review"), true, "only reads plus the write POSTs");
 } finally {
   server.close();
   rmSync(tmp, { recursive: true, force: true });

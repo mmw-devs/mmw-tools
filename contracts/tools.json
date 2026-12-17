@@ -4,7 +4,7 @@
     {
       "id": "race-ops",
       "title": "FFXIV Race Ops 运营",
-      "description": "在绑定的 race-ops 仓库上执行读取、编辑、开 PR 与合并的完整运营流程。",
+      "description": "在绑定的仓库上执行读取、编辑、开 PR、审核与合并的完整内容流程。",
       "roles": [
         "operator",
         "admin"
@@ -138,6 +138,17 @@
           "risk": "read",
           "roles": [
             "viewer",
+            "editor",
+            "operator",
+            "admin"
+          ]
+        },
+        {
+          "id": "pr_review",
+          "publicName": "mcp__mmw-tools__pr_review",
+          "description": "用审核人的飞书身份记录对 content/* PR 当前提交的审核结论（approve 或 request_changes）；宿主会在执行前确认，提交人不能审核自己的 PR。",
+          "risk": "write",
+          "roles": [
             "editor",
             "operator",
             "admin"

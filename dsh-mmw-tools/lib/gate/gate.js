@@ -176,6 +176,13 @@ export function installToolGate(ctx, opts) {
                             reason: "即将关闭一个 PR（不会合并）。是否确认？这一步必须由你本人同意，agent 不能自行决定。",
                         };
                     }
+                    if (name.endsWith("pr_review")) {
+                        opts.onEvent?.({ kind: "gate_decision", runId, tool: name, decision: "ask" });
+                        return {
+                            kind: "ask",
+                            reason: "即将把一个审核结论写入 PR。审核结论必须由你本人确认，agent 不能代为判断。",
+                        };
+                    }
                     opts.onEvent?.({ kind: "gate_decision", runId, tool: name, decision: "allow" });
                     return next();
                 }, name);
