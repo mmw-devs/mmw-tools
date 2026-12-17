@@ -289,7 +289,10 @@ x-mmw-feishu-token: <pluginToken>
 校验插件 token 与 repositories 注册表后，用只读 installation token 从该仓库
 base 分支读取 `.dsh-mmw-tools.yaml`，返回
 `{repository, path, sha, rules:{allowlistPaths, denylistPaths, branchPrefix,
-preflight, bootstrap, prDefaultDraft}}`。写路径（§13）与 `pr_create` 的默认
+preflight, bootstrap, prDefaultDraft, requireFeishuIdentity, requireReviewApproval}}`。
+`requireFeishuIdentity` 开启后 broker 写操作必须带飞书提交人身份，并把身份写进
+提交尾注和 PR 描述；`requireReviewApproval` 开启后，机器人提交的内容 PR 必须
+有非提交人的审核通过记录且当前提交没有请求修改。写路径（§13）与 `pr_create` 的默认
 draft 也用这份规则；文件缺失/非法/不可达分别是
 `repo-policy-missing` / `repo-policy-invalid` / `repo-policy-unavailable`
 （均 503，写操作失败关闭，不回退 profile 副本）。
@@ -454,10 +457,10 @@ BROKER_ALLOWLIST_PATHS=public/data.json,scripts/**
 BROKER_DENYLIST_PATHS=AGENTS.md,.github/**
 BROKER_BASE_BRANCH=main
 BROKER_BRANCH_PREFIX=content/
-# 可选：额外仓库注册表（JSON 数组）。目前只用于 /installation-token 的
-# ?repo= 选择；写代理仍只操作默认仓库。每项可覆盖 baseBranch/branchPrefix/
+# 可选：额外仓库注册表（JSON 数组）。每项可覆盖 baseBranch/branchPrefix/
 # allowlistPaths/denylistPaths，省略则继承上面的默认值。
-# BROKER_REPOS=[{"owner":"mmw-devs","name":"xivstrat-relay","baseBranch":"master"}]
+# 例：接入审核仓库 mmw-review-system 的内容轨道
+# BROKER_REPOS=[{"owner":"mmw-devs","name":"mmw-review-system","baseBranch":"lane/content","branchPrefix":"content/"}]
 BROKER_REPOS=
 # 可选：写审计 JSONL；目录必须对服务用户可写。不配则只写进程日志。
 BROKER_AUDIT_LOG=/opt/race-ops-broker/write-audit.jsonl
@@ -691,8 +694,8 @@ GHOST_BROKER_URL=http://127.0.0.1:8787 dsh --profile <profile>
 
 ## 13. 写代理（2026-11-12）
 
-客户端不再持有 GitHub write token。`repo_edit`、`pr_create`、`pr_close`、
-`pr_merge` 由 broker 用内存里的 write token 代执行，broker 是唯一能写仓库的进程。
+客户端不再持有 GitHub write token。`repo_edit`、`pr_create`、`pr_review`、
+`pr_close`、`pr_merge` 由 broker 用内存里的 write token 代执行，broker 是唯一能写仓库的进程。
 
 所有写请求都可带可选的 `repo: "owner/name"`，从 `BROKER_REPOS` 注册表里选择
 目标仓库；省略时使用默认仓库。未注册的仓库返回 `403 repo-denied`，不会回退到
@@ -705,6 +708,7 @@ GHOST_BROKER_URL=http://127.0.0.1:8787 dsh --profile <profile>
 |---|---|---|
 | `POST /v1/write/repo_edit` | `race-ops.repo_edit` | 用 Git Data API 建 blob/tree/commit/ref |
 | `POST /v1/write/pr_create` | `race-ops.pr_create` | 创建 PR；同 head 的 open PR 直接复用 |
+| `POST /v1/write/pr_review` | `race-ops.pr_review` | 以审核人的飞书身份记录 PR 当前提交的审核结论 |
 | `POST /v1/write/pr_close` | `race-ops.pr_close` | 关闭 PR；已关闭/已合并返回 `already: true` |
 | `POST /v1/write/pr_merge/approval` | `race-ops.pr_merge` | 取一次性 approval，不合并 |
 | `POST /v1/write/pr_merge` | `race-ops.pr_merge` | 消费 approval 并合并 |
@@ -758,6 +762,17 @@ GHOST_BROKER_URL=http://127.0.0.1:8787 dsh --profile <profile>
 先查同 head 的 open PR，有则复用，没有才创建。成功返回
 `{number, url, head_sha, draft}`。
 
+### `pr_review`
+
+请求 `{repo?, pr_number, verdict, message?}`，`verdict` 只能是 `approve` 或
+`request_changes`。必须带飞书凭据；broker 读取 PR 并校验它 open、base 等于该仓库
+base 分支、head 以分支前缀开头，再从 PR 描述读出提交人；提交人不能审核自己的 PR
+（`review-self-denied`）。结论以一次 GitHub bot review 和一条 PR 评论发布，正文
+同时写入机器可读 marker（含 PR、head SHA、审核人飞书 ID/显示名、结论、时间）。
+同一组参数重试返回已有记录（`idempotent: true`）；返回 `reviewer`、
+`review_url`、`comment_url` 和重新计算的 `review_state`。审核只对机器人提交的
+内容 PR 生效，人类提交的 PR 继续走 GitHub 原生审核。
+
 ### `pr_close`
 
 请求 `{pr_number}`。broker 先 `GET /pulls/{n}`：不存在返回 `pr-not-found`（404）；
@@ -776,7 +791,9 @@ base 分支的 open PR 才会被 `PATCH state: closed`。关闭不合并，也
 ### `pr_merge`
 
 1. `POST /v1/write/pr_merge/approval` 传 `{repo?, pr_number, merge_method,
-   commit_title}`。broker 读 PR，校验 open、base、分支前缀；draft 先
+   commit_title}`。broker 读 PR，校验 open、base、分支前缀；若仓库策略开启
+   `requireReviewApproval` 且 PR 由机器人提交，还要求当前 head 有非提交人的批准
+   且没有请求修改；draft 先
    `PATCH draft:false`；`mergeable_state` 必须为 `clean`（`unknown` 最多轮询
    5 次 × 2 秒）。随后读 **base 分支** 的 `contract/operations.json`：文件不存在
    视为仓库不用契约，放行；PR head 的同一文件存在且内容不同则拒绝

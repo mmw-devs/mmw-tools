@@ -16,9 +16,9 @@ node scripts/check-contracts.mjs --update
 ## Snapshot
 
 - Contract version: 2
-- Catalog revision: `sha256:b366edb81d5f59f2d73ca04013e6444bcb1112bc220d406121bda9c6561c8119`
+- Catalog revision: `sha256:7ab1b28d37e27496eb97b570308fab2e55e0aa259ef47ab3ff9b88133dcd4cb5`
 - Tools: 2
-- Operations: 14
+- Operations: 15
 - Roles: 4
 
 ## Roles
@@ -26,7 +26,7 @@ node scripts/check-contracts.mjs --update
 | Role | Title | Admin | Description |
 |---|---|---|---|
 | `viewer` | 只读 |  | 只读：查看状态、读取/搜索工作副本、列出与预览 PR。 |
-| `editor` | 编辑 |  | 编辑：在只读基础上拉取/编辑工作副本并创建 PR；不能合并。 |
+| `editor` | 编辑 |  | 编辑：在只读基础上拉取/编辑工作副本、创建 PR 并记录审核结论；不能合并。 |
 | `operator` | 运营 |  | 运营：可消费 race-ops 全部操作，包括合并 PR。 |
 | `admin` | 管理员 | yes | 可以消费全部工具，并管理成员角色。 |
 
@@ -56,6 +56,7 @@ function the running auth core uses.
 | `race-ops` | `pr_close` | `mcp__mmw-tools__pr_close` | write |  | ✓ | ✓ | ✓ |
 | `race-ops` | `pr_list` | `mcp__mmw-tools__pr_list` | read | ✓ | ✓ | ✓ | ✓ |
 | `race-ops` | `pr_preview` | `mcp__mmw-tools__pr_preview` | read | ✓ | ✓ | ✓ | ✓ |
+| `race-ops` | `pr_review` | `mcp__mmw-tools__pr_review` | write |  | ✓ | ✓ | ✓ |
 | `race-ops` | `pr_merge` | `mcp__mmw-tools__pr_merge` | write |  |  | ✓ | ✓ |
 | `race-ops` | `mmw_tools_run` | `mmw_tools_run` | read |  |  | ✓ | ✓ |
 | `mmw-tools-status` | `status` | `mmw_tools_status` | read | ✓ | ✓ | ✓ | ✓ |

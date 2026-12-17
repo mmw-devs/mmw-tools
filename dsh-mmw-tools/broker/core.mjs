@@ -50,6 +50,11 @@ const FEISHU_EDIT_OPERATION = "race-ops.repo_edit";
 const FEISHU_PR_OPERATION = "race-ops.pr_create";
 const FEISHU_MERGE_OPERATION = "race-ops.pr_merge";
 const FEISHU_CLOSE_OPERATION = "race-ops.pr_close";
+const FEISHU_REVIEW_OPERATION = "race-ops.pr_review";
+const DEFAULT_BOT_LOGIN = "mmw-tools-app[bot]";
+const IDENTITY_MARKER = "mmw-tools-identity";
+const REVIEW_MARKER = "mmw-tools-review";
+const COMMIT_TRAILER_PATTERN = /^[ \t]*Feishu-Member-(?:Id|Name)[ \t]*:.*(?:\r?\n|$)/gm;
 
 /** Idempotent write responses are kept for a day: a retry is not a new edit. */
 const WRITE_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
@@ -170,6 +175,16 @@ export function validateRepoPolicy(parsed) {
   };
   const prDefaultDraft = parsed.prDefaultDraft ?? true;
   if (typeof prDefaultDraft !== "boolean") fail("prDefaultDraft must be a boolean");
+  const booleanField = (value, name) => {
+    if (value === undefined) return false;
+    if (typeof value !== "boolean") fail(`${name} must be a boolean`);
+    return value;
+  };
+  const requireFeishuIdentity = booleanField(parsed.requireFeishuIdentity, "requireFeishuIdentity");
+  const requireReviewApproval = booleanField(parsed.requireReviewApproval, "requireReviewApproval");
+  if (requireReviewApproval && !requireFeishuIdentity) {
+    fail("requireReviewApproval requires requireFeishuIdentity");
+  }
   return {
     allowlistPaths,
     denylistPaths,
@@ -180,6 +195,8 @@ export function validateRepoPolicy(parsed) {
       whenMissing: typeof bootstrap.whenMissing === "string" ? bootstrap.whenMissing : "",
     },
     prDefaultDraft,
+    requireFeishuIdentity,
+    requireReviewApproval,
   };
 }
 
@@ -202,6 +219,118 @@ function randomToken(bytes = 32) {
 
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
+}
+
+function markerPattern(name) {
+  return new RegExp(`<!--\\s*${name}:([\\s\\S]*?)-->`, "g");
+}
+
+function stripMarkers(text, name) {
+  return String(text ?? "").replace(markerPattern(name), "");
+}
+
+function markerObjects(text, name) {
+  const objects = [];
+  for (const match of String(text ?? "").matchAll(markerPattern(name))) {
+    let parsed;
+    try {
+      parsed = JSON.parse(match[1].trim());
+    } catch {
+      continue;
+    }
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) objects.push(parsed);
+  }
+  return objects;
+}
+
+function encodeMarker(name, payload) {
+  // `-->` cannot appear inside an HTML comment; escaping the `>` keeps the
+  // payload valid JSON while preserving the single-comment envelope.
+  return `<!-- ${name}:${JSON.stringify(payload).replace(/-->/g, "--\\u003e")} -->`;
+}
+
+function appendBlock(text, block) {
+  const base = String(text ?? "").trimEnd();
+  return base ? `${base}\n\n${block}` : block;
+}
+
+function validMemberId(value) {
+  return typeof value === "string" && /^[^\s\r\n]{1,128}$/.test(value);
+}
+
+function displayName(value, fallback = "") {
+  const cleaned = String(value ?? "")
+    .replace(/[\r\n\u2028\u2029]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 128);
+  return cleaned || String(fallback ?? "");
+}
+
+function isFullSha(value) {
+  return /^[0-9a-f]{40}$/i.test(String(value ?? ""));
+}
+
+function stableStringify(value) {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Parse every identity marker embedded in a PR body. Malformed markers are
+ * ignored here; callers require exactly one valid marker matching the PR.
+ */
+export function parseIdentityMarkers(text) {
+  return markerObjects(text, IDENTITY_MARKER).filter(
+    (marker) =>
+      marker.version === 1 &&
+      validMemberId(marker.memberId) &&
+      typeof marker.memberName === "string" &&
+      marker.memberName.trim() !== "" &&
+      typeof marker.repo === "string" &&
+      marker.repo !== "" &&
+      typeof marker.headBranch === "string" &&
+      marker.headBranch !== ""
+  );
+}
+
+/** Review checklist records written by the bot; invalid payloads are ignored. */
+export function parseReviewMarkers(text) {
+  return markerObjects(text, REVIEW_MARKER).filter(
+    (marker) =>
+      marker.version === 1 &&
+      typeof marker.eventId === "string" &&
+      /^[0-9a-f]{64}$/i.test(marker.eventId) &&
+      validMemberId(marker.reviewerId) &&
+      typeof marker.reviewerName === "string" &&
+      marker.reviewerName.trim() !== "" &&
+      (marker.verdict === "approve" || marker.verdict === "request_changes") &&
+      isFullSha(marker.headSha) &&
+      typeof marker.createdAt === "string" &&
+      !Number.isNaN(Date.parse(marker.createdAt)) &&
+      typeof marker.repo === "string" &&
+      marker.repo !== "" &&
+      Number.isInteger(marker.prNumber) &&
+      marker.prNumber > 0
+  );
+}
+
+function commitMessageWithIdentity(message, who) {
+  const clean = String(message ?? "").replace(COMMIT_TRAILER_PATTERN, "").trimEnd();
+  if (!clean.trim()) {
+    throw new BrokerRefused("message-invalid", "commit message is empty after removing identity trailers", 400);
+  }
+  if (!validMemberId(who.id)) {
+    throw new BrokerRefused("identity-invalid", "Feishu member id is missing or malformed", 403);
+  }
+  const name = displayName(who.name ?? who.login, who.id);
+  return `${clean}\n\nFeishu-Member-Id: ${who.id}\nFeishu-Member-Name: ${name}`;
 }
 
 /** Constant-time string comparison that tolerates unequal lengths. */
@@ -313,6 +442,7 @@ export class BrokerCore {
     this.owner = opts.owner;
     this.repo = opts.repo;
     this.org = opts.org ?? opts.owner;
+    this.botLogin = String(opts.botLogin ?? DEFAULT_BOT_LOGIN).trim() || DEFAULT_BOT_LOGIN;
     this.allowMode = opts.allowMode ?? "org"; // "org" | "list"
     this.allowList = (opts.allowList ?? []).map((u) => String(u).toLowerCase()).filter(Boolean);
     this.denyList = (opts.denyList ?? []).map((u) => String(u).toLowerCase()).filter(Boolean);
@@ -719,7 +849,8 @@ export class BrokerCore {
     const operations = Array.isArray(routes.allowedOperations)
       ? routes.allowedOperations.map(String)
       : [];
-    return { id: me.id, login: String(me.name ?? me.id), operations };
+    const login = String(me.name ?? me.id);
+    return { id: me.id, login, name: login, operations };
   }
 
   /**
@@ -1154,7 +1285,13 @@ export class BrokerCore {
     const feishu = String(feishuToken ?? "").trim();
     if (feishu) {
       const who = await this.#requireFeishuOperation(feishu, operation);
-      return { login: who.login, kind: "feishu", operations: who.operations };
+      return {
+        login: who.login,
+        name: who.name ?? who.login,
+        id: who.id,
+        kind: "feishu",
+        operations: who.operations,
+      };
     }
     const session = String(sessionToken ?? "").trim();
     if (session) {
@@ -1314,6 +1451,203 @@ export class BrokerCore {
     );
   }
 
+  async #optionalPolicyRules(rc) {
+    try {
+      return (await this.#policyFor(rc)).rules;
+    } catch (err) {
+      if (err instanceof BrokerRefused && err.code === "repo-policy-missing") {
+        return { requireFeishuIdentity: false, requireReviewApproval: false };
+      }
+      throw err;
+    }
+  }
+
+  #requireIdentity(who, rules) {
+    if (!rules.requireFeishuIdentity) return;
+    if (who.kind !== "feishu" || !validMemberId(who.id) || !who.login) {
+      throw new BrokerRefused(
+        "identity-required",
+        "this repository requires a Feishu identity; sign in with Feishu and retry",
+        403
+      );
+    }
+  }
+
+  #prBodyWithIdentity(who, rc, headBranch, body) {
+    if (!validMemberId(who.id)) {
+      throw new BrokerRefused("identity-invalid", "Feishu member id is missing or malformed", 403);
+    }
+    const marker = encodeMarker(IDENTITY_MARKER, {
+      version: 1,
+      memberId: who.id,
+      memberName: displayName(who.name ?? who.login, who.id),
+      repo: rc.key,
+      headBranch,
+    });
+    return appendBlock(stripMarkers(body, IDENTITY_MARKER), marker);
+  }
+
+  #prIdentity(pr, rc) {
+    const markers = parseIdentityMarkers(pr?.body);
+    if (
+      markers.length !== 1 ||
+      markers[0].repo !== rc.key ||
+      markers[0].headBranch !== pr?.head?.ref
+    ) {
+      throw new BrokerRefused(
+        "identity-missing",
+        "this pull request has no single valid Feishu submitter identity marker",
+        409
+      );
+    }
+    return markers[0];
+  }
+
+  async #pullReviewRecords(pr, rc) {
+    const paged = async (base) => {
+      const all = [];
+      for (let page = 1; page <= 50; page++) {
+        const rows = await this.#api(
+          "GET",
+          `${base}${base.includes("?") ? "&" : "?"}per_page=100&page=${page}`,
+          { repo: rc.key }
+        );
+        if (!Array.isArray(rows) || rows.length === 0) break;
+        all.push(...rows);
+        if (rows.length < 100) break;
+      }
+      return all;
+    };
+    const botLogin = this.botLogin.toLowerCase();
+    const comments = await paged(`/issues/${pr.number}/comments`);
+    const reviews = await paged(`/pulls/${pr.number}/reviews`);
+    const events = new Map();
+    const commentsByEvent = new Map();
+    const reviewsByEvent = new Map();
+    let order = 0;
+    const ingest = (rows, source, bodyOf, timeOf) => {
+      const byEvent = source === "comment" ? commentsByEvent : reviewsByEvent;
+      for (const record of rows) {
+        if (String(record?.user?.login ?? "").toLowerCase() !== botLogin) continue;
+        const body = bodyOf(record);
+        for (const marker of parseReviewMarkers(body)) {
+          if (marker.repo !== rc.key || marker.prNumber !== pr.number) continue;
+          if (!byEvent.has(marker.eventId)) byEvent.set(marker.eventId, record);
+          const key = `${source}:${record.id ?? order}`;
+          events.set(key, {
+            marker,
+            source,
+            url: typeof record.html_url === "string" ? record.html_url : "",
+            githubAt: String(timeOf(record) ?? marker.createdAt),
+            order: order++,
+          });
+        }
+      }
+    };
+    ingest(comments, "comment", (row) => row.body, (row) => row.created_at);
+    ingest(reviews, "review", (row) => row.body, (row) => row.submitted_at);
+    const sorted = [...events.values()].sort((a, b) => {
+      const ta = Date.parse(a.githubAt) || 0;
+      const tb = Date.parse(b.githubAt) || 0;
+      return ta - tb || a.order - b.order;
+    });
+    return { events: sorted, commentsByEvent, reviewsByEvent };
+  }
+
+  async #reviewStateFor(pr, rc, identity) {
+    const { events: records } = await this.#pullReviewRecords(pr, rc);
+    const latest = new Map();
+    for (const record of records) {
+      const marker = record.marker;
+      if (marker.headSha !== pr.head?.sha) continue;
+      if (identity && marker.reviewerId === identity.memberId) continue;
+      latest.set(marker.reviewerId, record);
+    }
+    const toView = (record) => ({
+      event_id: record.marker.eventId,
+      reviewer_id: record.marker.reviewerId,
+      reviewer_name: record.marker.reviewerName,
+      verdict: record.marker.verdict,
+      head_sha: record.marker.headSha,
+      created_at: record.marker.createdAt,
+      url: record.url,
+      source: record.source,
+    });
+    const current = [...latest.values()].map(toView);
+    const approvals = current.filter((item) => item.verdict === "approve");
+    const changes = current.filter((item) => item.verdict === "request_changes");
+    return {
+      head_sha: pr.head?.sha ?? "",
+      status: changes.length > 0 ? "changes_requested" : approvals.length > 0 ? "approved" : "pending",
+      approved: changes.length === 0 && approvals.length > 0,
+      approvals,
+      changes_requested: changes,
+      latest: current,
+    };
+  }
+
+  #isBotAuthoredPr(pr) {
+    const login = String(pr?.user?.login ?? "").trim().toLowerCase();
+    return login === "" || login === this.botLogin.toLowerCase();
+  }
+
+  async #readReviewInfo(pr, rc) {
+    const rules = await this.#optionalPolicyRules(rc);
+    if (!rules.requireReviewApproval) return {};
+    if (!this.#isBotAuthoredPr(pr)) return {};
+    try {
+      const identity = this.#prIdentity(pr, rc);
+      const state = await this.#reviewStateFor(pr, rc, identity);
+      return {
+        review_state: state,
+        review_identity: {
+          member_id: identity.memberId,
+          member_name: identity.memberName,
+          repo: identity.repo,
+          head_branch: identity.headBranch,
+        },
+      };
+    } catch (err) {
+      if (err instanceof BrokerRefused) {
+        return {
+          review_state: {
+            head_sha: pr.head?.sha ?? "",
+            status: "pending",
+            approved: false,
+            approvals: [],
+            changes_requested: [],
+            latest: [],
+            error: err.code,
+          },
+          review_identity: null,
+        };
+      }
+      throw err;
+    }
+  }
+
+  async #assertReviewApproval(pr, rc, rules) {
+    if (!rules.requireReviewApproval) return null;
+    if (!this.#isBotAuthoredPr(pr)) return null;
+    const identity = this.#prIdentity(pr, rc);
+    const state = await this.#reviewStateFor(pr, rc, identity);
+    if (state.changes_requested.length > 0) {
+      throw new BrokerRefused(
+        "review-changes-requested",
+        `PR #${pr.number} 的当前提交仍有审核人请求修改`,
+        409
+      );
+    }
+    if (!state.approved) {
+      throw new BrokerRefused(
+        "review-approval-required",
+        `PR #${pr.number} 的当前提交还没有审核通过记录`,
+        409
+      );
+    }
+    return { identity, state };
+  }
+
   /**
    * The contract gate must run on the broker, not only in the MCP child:
    * a direct `/v1/write/pr_merge` call would otherwise skip it. The contract
@@ -1400,15 +1734,20 @@ export class BrokerCore {
     const who = await this.#authorizeWrite(FEISHU_EDIT_OPERATION, args);
     const rc = this.#repoConfig(args.repo);
     const rules = (await this.#policyFor(rc)).rules;
+    this.#requireIdentity(who, rules);
     const branch = String(args.branch ?? "");
     const baseSha = String(args.baseSha ?? args.base_sha ?? "");
-    const message = String(args.message ?? args.commit_message ?? "");
+    const rawMessage = String(args.message ?? args.commit_message ?? "");
     const edits = Array.isArray(args.edits) ? args.edits : [];
 
     this.#assertBranch(branch, rc, rules);
     if (!/^[0-9a-f]{40}$/i.test(baseSha)) {
       throw new BrokerRefused("base-sha-invalid", "base_sha must be a 40-character commit SHA", 400);
     }
+    this.#validateEditMessages(rawMessage);
+    const message = rules.requireFeishuIdentity
+      ? commitMessageWithIdentity(rawMessage, who)
+      : rawMessage;
     this.#validateEditMessages(message);
     if (edits.length === 0 || edits.length > this.maxEdits) {
       throw new BrokerRefused("edits-invalid", `edits must contain 1..${this.maxEdits} entries`, 400);
@@ -1546,10 +1885,11 @@ export class BrokerCore {
     const who = await this.#authorizeWrite(FEISHU_PR_OPERATION, args);
     const rc = this.#repoConfig(args.repo);
     const rules = (await this.#policyFor(rc)).rules;
+    this.#requireIdentity(who, rules);
     const head = String(args.head ?? args.head_branch ?? "");
     const base = String(args.base ?? rc.baseBranch);
     const title = String(args.title ?? "");
-    const body = String(args.body ?? "");
+    const rawBody = String(args.body ?? "");
     const draft = args.draft === undefined ? rules.prDefaultDraft !== false : args.draft !== false;
 
     this.#assertBranch(head, rc, rules);
@@ -1559,6 +1899,12 @@ export class BrokerCore {
     if (title.trim() === "" || Buffer.byteLength(title) > 256) {
       throw new BrokerRefused("title-invalid", "title must be 1..256 characters", 400);
     }
+    if (Buffer.byteLength(rawBody) > 65_536) {
+      throw new BrokerRefused("body-too-large", "PR body is too large", 413);
+    }
+    const body = rules.requireFeishuIdentity
+      ? this.#prBodyWithIdentity(who, rc, head, rawBody)
+      : rawBody;
     if (Buffer.byteLength(body) > 65_536) {
       throw new BrokerRefused("body-too-large", "PR body is too large", 413);
     }
@@ -1601,6 +1947,13 @@ export class BrokerCore {
         repo: rc.key,
       });
       created = true;
+    } else if (rules.requireFeishuIdentity && pr.body !== body) {
+      // The identity is part of the PR contract; keep an older open PR
+      // consistent if it was created before this repository enabled it.
+      pr = await this.#api("PATCH", `/pulls/${pr.number}`, {
+        body: { body },
+        repo: rc.key,
+      });
     }
 
     const result = {
@@ -1639,6 +1992,8 @@ export class BrokerCore {
   async writePrClose(args = {}) {
     const who = await this.#authorizeWrite(FEISHU_CLOSE_OPERATION, args);
     const rc = this.#repoConfig(args.repo);
+    const rules = await this.#optionalPolicyRules(rc);
+    this.#requireIdentity(who, rules);
     const prNumber = Number(args.prNumber ?? args.pr_number);
     if (!Number.isInteger(prNumber) || prNumber <= 0) {
       throw new BrokerRefused("pr-number-invalid", "pr_number must be a positive integer", 400);
@@ -1713,6 +2068,149 @@ export class BrokerCore {
     return result;
   }
 
+  /**
+   * Record a human review decision. The verdict is a bot-authored PR review
+   * plus an issue comment, both carrying the same marker. Replaying the same
+   * decision completes any missing half instead of creating a second record.
+   */
+  async writePrReview(args = {}) {
+    const who = await this.#authorizeWrite(FEISHU_REVIEW_OPERATION, args);
+    if (who.kind !== "feishu" || !validMemberId(who.id)) {
+      throw new BrokerRefused(
+        "identity-required",
+        "reviews must be recorded with a Feishu identity",
+        403
+      );
+    }
+    const rc = this.#repoConfig(args.repo);
+    const rules = await this.#optionalPolicyRules(rc);
+    this.#requireIdentity(who, rules);
+    const prNumber = Number(args.prNumber ?? args.pr_number);
+    if (!Number.isInteger(prNumber) || prNumber <= 0) {
+      throw new BrokerRefused("pr-number-invalid", "pr_number must be a positive integer", 400);
+    }
+    const verdict = String(args.verdict ?? "");
+    if (verdict !== "approve" && verdict !== "request_changes") {
+      throw new BrokerRefused(
+        "review-verdict-invalid",
+        "verdict must be approve or request_changes",
+        400
+      );
+    }
+    const message = stripMarkers(String(args.message ?? ""), REVIEW_MARKER).trim();
+    if (Buffer.byteLength(message) > 20_000) {
+      throw new BrokerRefused("review-message-too-large", "review message is too large", 413);
+    }
+
+    const pr = await this.#api("GET", `/pulls/${prNumber}`, { repo: rc.key });
+    if (!pr) {
+      throw new BrokerRefused("pr-not-found", `PR #${prNumber} does not exist`, 404);
+    }
+    if (pr.state !== "open") {
+      throw new BrokerRefused("pr-not-open", `PR #${prNumber} is not open`, 409);
+    }
+    if (pr.base?.ref !== rc.baseBranch) {
+      throw new BrokerRefused("base-not-allowed", `the PR does not target ${rc.baseBranch}`, 409);
+    }
+    if (!String(pr.head?.ref ?? "").startsWith(rc.branchPrefix)) {
+      throw new BrokerRefused("branch-prefix", "the PR head is not a content branch", 409);
+    }
+    const identity = this.#prIdentity(pr, rc);
+    if (identity.memberId === who.id) {
+      throw new BrokerRefused("review-self-denied", "you cannot review your own PR", 403);
+    }
+    const headSha = String(pr.head?.sha ?? "");
+    if (!isFullSha(headSha)) {
+      throw new BrokerRefused("head-sha-invalid", "could not determine the PR head commit", 502);
+    }
+
+    const reviewerName = displayName(who.name ?? who.login, who.id);
+    const eventId = sha256(stableStringify({
+      version: 1,
+      repo: rc.key,
+      prNumber,
+      headSha,
+      reviewerId: who.id,
+      reviewerName,
+      verdict,
+      message,
+    }));
+    const { commentsByEvent, reviewsByEvent } = await this.#pullReviewRecords(pr, rc);
+    const existingReview = reviewsByEvent.get(eventId);
+    const existingComment = commentsByEvent.get(eventId);
+    const existingMarker =
+      (existingReview &&
+        parseReviewMarkers(existingReview.body).find((m) => m.eventId === eventId)) ||
+      (existingComment &&
+        parseReviewMarkers(existingComment.body).find((m) => m.eventId === eventId)) ||
+      null;
+    const createdAt = existingMarker?.createdAt ?? new Date(this.now()).toISOString();
+    const marker = encodeMarker(REVIEW_MARKER, {
+      version: 1,
+      eventId,
+      reviewerId: who.id,
+      reviewerName,
+      verdict,
+      headSha,
+      createdAt,
+      repo: rc.key,
+      prNumber,
+    });
+    const decisionText = verdict === "approve" ? "通过" : "请求修改";
+    const fullBody =
+      `## 审核记录\n\n` +
+      `- 审核人：${reviewerName}（Feishu: ${who.id}）\n` +
+      `- 结论：${decisionText}\n` +
+      `- 提交：\`${headSha}\`\n\n` +
+      (message ? `${message}\n\n` : "") +
+      `${marker}\n`;
+    if (Buffer.byteLength(fullBody) > 65_536) {
+      throw new BrokerRefused("review-message-too-large", "review body is too large", 413);
+    }
+
+    let reviewRecord = existingReview ?? null;
+    let commentRecord = existingComment ?? null;
+    if (!reviewRecord) {
+      reviewRecord = await this.#api("POST", `/pulls/${prNumber}/reviews`, {
+        body: { commit_id: headSha, body: fullBody, event: "COMMENT" },
+        repo: rc.key,
+      });
+    }
+    if (!commentRecord) {
+      commentRecord = await this.#api("POST", `/issues/${prNumber}/comments`, {
+        body: { body: fullBody },
+        repo: rc.key,
+      });
+    }
+
+    const currentPr = await this.#api("GET", `/pulls/${prNumber}`, { repo: rc.key });
+    const reviewState = await this.#reviewStateFor(currentPr, rc, identity);
+    const result = {
+      repository: rc.key,
+      pr_number: prNumber,
+      head_sha: headSha,
+      verdict,
+      reviewer: { id: who.id, name: reviewerName },
+      review_url: typeof reviewRecord?.html_url === "string" ? reviewRecord.html_url : null,
+      comment_url: typeof commentRecord?.html_url === "string" ? commentRecord.html_url : null,
+      review_state: reviewState,
+      idempotent: Boolean(existingReview && existingComment),
+    };
+    this.#audit({
+      requestId: this.#requestId(args.requestId),
+      op: "pr_review",
+      member: who.login,
+      memberId: who.id,
+      kind: who.kind,
+      repo: rc.key,
+      pr: prNumber,
+      headSha,
+      verdict,
+      eventId,
+    });
+    return result;
+  }
+
   /* ---------------- read proxy ---------------- */
 
   /**
@@ -1754,7 +2252,12 @@ export class BrokerCore {
       `/pulls?state=${wantedState}&base=${encodeURIComponent(wantedBase)}&per_page=100&sort=updated&direction=desc`,
       { repo: rc.key }
     );
-    return { repository: rc.key, items: Array.isArray(rows) ? rows : [] };
+    const items = Array.isArray(rows) ? rows : [];
+    const rules = await this.#optionalPolicyRules(rc);
+    if (rules.requireReviewApproval) {
+      for (const pr of items) Object.assign(pr, await this.#readReviewInfo(pr, rc));
+    }
+    return { repository: rc.key, items };
   }
 
   async readPr({ repo, number, feishuToken, sessionToken } = {}) {
@@ -1766,7 +2269,8 @@ export class BrokerCore {
     const rc = this.#repoConfig(repo);
     const pr = await this.#readApi(`/pulls/${prNumber}`, { repo: rc.key });
     if (!pr) throw new BrokerRefused("pr-not-found", `PR #${prNumber} does not exist`, 404);
-    return { repository: rc.key, pr };
+    const extra = await this.#readReviewInfo(pr, rc);
+    return { repository: rc.key, pr, ...extra };
   }
 
   async readChecks({ repo, number, feishuToken, sessionToken } = {}) {
@@ -1822,6 +2326,8 @@ export class BrokerCore {
   async approvePrMerge(args = {}) {
     const who = await this.#authorizeWrite(FEISHU_MERGE_OPERATION, args);
     const rc = this.#repoConfig(args.repo);
+    const rules = await this.#optionalPolicyRules(rc);
+    this.#requireIdentity(who, rules);
     const prNumber = Number(args.prNumber ?? args.pr_number);
     const mergeMethod = String(args.mergeMethod ?? args.merge_method ?? "squash");
     if (!["merge", "squash", "rebase"].includes(mergeMethod)) {
@@ -1834,6 +2340,7 @@ export class BrokerCore {
 
     const pr = await this.#fetchMergeablePr(prNumber, rc);
     await this.#assertMergeContract(prNumber, pr, rc);
+    await this.#assertReviewApproval(pr, rc, rules);
     const approvalId = randomToken(32);
     const expiresAt = this.now() + APPROVAL_TTL_MS;
     this.#approvals.set(approvalId, {
@@ -1867,6 +2374,8 @@ export class BrokerCore {
   async writePrMerge(args = {}) {
     const who = await this.#authorizeWrite(FEISHU_MERGE_OPERATION, args);
     const rc = this.#repoConfig(args.repo);
+    const rules = await this.#optionalPolicyRules(rc);
+    this.#requireIdentity(who, rules);
     const prNumber = Number(args.prNumber ?? args.pr_number);
     const approvalId = String(args.approvalId ?? args.approval_id ?? "");
     const requestId = this.#requestId(args.requestId);
@@ -1909,6 +2418,7 @@ export class BrokerCore {
       );
     }
     await this.#assertMergeContract(prNumber, pr, rc);
+    await this.#assertReviewApproval(pr, rc, rules);
     if (pr.mergeable_state !== "clean") {
       throw new BrokerRefused(
         "pr-not-mergeable",

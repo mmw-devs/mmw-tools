@@ -31,6 +31,7 @@ import { prClose } from "./tools/pr-close.js";
 import { prList } from "./tools/pr-list.js";
 import { prMerge } from "./tools/pr-merge.js";
 import { prPreview } from "./tools/pr-preview.js";
+import { prReview } from "./tools/pr-review.js";
 import {
   GithubRefusedError,
   redactTokens,
@@ -486,6 +487,32 @@ const TOOLS: ToolDef[] = [
         {
           pr_number: input.pr_number as number,
           wait_seconds: input.wait_seconds as number | undefined,
+        },
+        cfg
+      ),
+  },
+  {
+    name: "pr_review",
+    description:
+      "用审核人的飞书身份把一个审核结论（approve 或 request_changes）写到 content PR 的当前提交上。" +
+      "审核结论必须由人类本人给出；宿主会在执行前再次确认。提交人不能审核自己的 PR；" +
+      "记录会以机器人发出的 review 与评论双份写入，供 review-gate 检查。必须使用启用了 broker 的仓库。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        pr_number: { type: "number" },
+        verdict: { type: "string", enum: ["approve", "request_changes"] },
+        message: { type: "string" },
+      },
+      required: ["pr_number", "verdict"],
+      additionalProperties: false,
+    },
+    call: (input, cfg) =>
+      prReview(
+        {
+          pr_number: input.pr_number as number,
+          verdict: input.verdict as "approve" | "request_changes",
+          message: input.message as string | undefined,
         },
         cfg
       ),

@@ -35,7 +35,7 @@ the current shape:
   (`operator`, `admin`) used by any operation that does not declare roles.
 - `mmw-tools-status` is available to every authenticated member.
 - The operation-level ladder is data, not code: `viewer` gets the read-only
-  operations, `editor` adds worktree/pull/edit/PR creation and closing, and
+  operations, `editor` adds worktree/pull/edit/PR creation, review records and closing, and
   `operator` / `admin` get everything, including `pr_merge` and `mmw_tools_run`.
   The exact matrix is generated in [`REFERENCE.md`](REFERENCE.md).
 - `select_repo` is the one operation every role may call before a repository is
@@ -43,9 +43,9 @@ the current shape:
   from the session-repository check. Business tools in a session without a
   selection are refused with `[mmw_route_denied]`; the operation itself never
   carries a repository in its name.
-- `pr_merge` and `pr_close` still have host confirmation behind them; `pr_merge`
-  also has GitHub branch protection. The Feishu role is the first of several
-  gates, not the last one.
+- `pr_review`, `pr_merge` and `pr_close` still have host confirmation behind them;
+  `pr_merge` also has GitHub branch protection. The Feishu role is the first of
+  several gates, not the last one.
 - In addition, `pr_merge` reads the target repository's
   `contract/operations.json` before either merge path: when the PR declares an
   op-log `command` whose level has `agentMerge: false` (for example L3), the merge

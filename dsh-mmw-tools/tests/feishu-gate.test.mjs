@@ -442,6 +442,8 @@ try {
   eq(ask.kind, "ask", "allowed pr_merge still asks the operator");
   const closeAsk = await allowListener({ name: "mcp__mmw-tools__pr_close" }, async () => "next");
   eq(closeAsk.kind, "ask", "allowed pr_close asks the operator");
+  const reviewAsk = await allowListener({ name: "mcp__mmw-tools__pr_review" }, async () => "next");
+  eq(reviewAsk.kind, "ask", "allowed pr_review asks the operator");
   const passthrough = await allowListener({ name: "mcp__mmw-tools__repo_read" }, async () => "next");
   eq(passthrough, "next", "non-destructive calls pass through");
 }

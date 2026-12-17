@@ -23,6 +23,7 @@ const src = readFileSync(INDEX, "utf8");
 const tools = [
   "repo_status", "repo_clone", "repo_pull", "repo_read",
   "repo_search", "repo_edit", "pr_create", "pr_list",
+  "pr_preview", "pr_review", "pr_merge", "pr_close",
 ];
 
 let pass = 0, fail = 0;

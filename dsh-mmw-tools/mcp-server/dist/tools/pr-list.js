@@ -8,6 +8,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { redactTokens, GithubRefusedError, } from "../guard.js";
 import { brokerRead, brokerReadEnabled } from "../broker-read.js";
+import { derivePrStatus } from "./review-types.js";
 const execFileAsync = promisify(execFile);
 export async function prList(input, cfg) {
     const state = input.state ?? "open";
@@ -24,7 +25,7 @@ export async function prList(input, cfg) {
         "pr", "list",
         "--state", state,
         "--base", base,
-        "--json", "number,title,state,headRefName,baseRefName,url,createdAt",
+        "--json", "number,title,state,isDraft,headRefName,baseRefName,url,createdAt",
     ];
     let stdout = "";
     try {
@@ -54,10 +55,12 @@ export async function prList(input, cfg) {
         if (typeof row !== "object" || row === null)
             continue;
         const r = row;
+        const state = typeof r.state === "string" ? r.state : "UNKNOWN";
         items.push({
             number: typeof r.number === "number" ? r.number : 0,
+            status: derivePrStatus({ state, draft: r.isDraft === true }),
             title: redactTokens(typeof r.title === "string" ? r.title : ""),
-            state: typeof r.state === "string" ? r.state : "UNKNOWN",
+            state,
             head_branch: typeof r.headRefName === "string" ? r.headRefName : "",
             base_branch: typeof r.baseRefName === "string" ? r.baseRefName : "",
             url: typeof r.url === "string" ? r.url : "",
@@ -75,14 +78,26 @@ function mapBrokerRows(rows) {
         const r = row;
         const head = (r.head ?? {});
         const base = (r.base ?? {});
+        const state = typeof r.state === "string" ? r.state : "UNKNOWN";
+        const reviewState = r.review_state;
         items.push({
             number: typeof r.number === "number" ? r.number : 0,
+            status: derivePrStatus({
+                state,
+                draft: r.draft === true,
+                mergeState: typeof r.mergeable_state === "string" ? r.mergeable_state : undefined,
+                reviewState,
+            }),
             title: redactTokens(typeof r.title === "string" ? r.title : ""),
-            state: typeof r.state === "string" ? r.state : "UNKNOWN",
+            state,
             head_branch: typeof head.ref === "string" ? head.ref : "",
             base_branch: typeof base.ref === "string" ? base.ref : "",
             url: typeof r.html_url === "string" ? r.html_url : "",
             created_at: typeof r.created_at === "string" ? r.created_at : "",
+            ...(reviewState !== undefined ? { review_state: reviewState } : {}),
+            ...(r.review_identity !== undefined
+                ? { review_identity: r.review_identity }
+                : {}),
         });
     }
     return items;

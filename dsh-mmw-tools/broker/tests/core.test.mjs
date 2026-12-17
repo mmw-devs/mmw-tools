@@ -654,6 +654,10 @@ function fakeWriteGithub({
   contract = null,
   headContract = null,
   commitMessage = "",
+  policy = null,
+  prBody = "",
+  comments = [],
+  reviews = [],
 } = {}) {
   const calls = [];
   const state = {
@@ -663,6 +667,9 @@ function fakeWriteGithub({
     contract,
     headContract,
     commitMessage,
+    policy,
+    comments,
+    reviews,
     pr: {
       number: 11,
       state: "open",
@@ -670,6 +677,8 @@ function fakeWriteGithub({
       head: { ref: "content/feat", sha: head },
       base: { ref: "main", sha: BASE_SHA },
       mergeable_state: "clean",
+      body: prBody,
+      user: { login: "mmw-tools-app[bot]", type: "Bot" },
     },
   };
   const impl = async (url, init = {}) => {
@@ -692,22 +701,24 @@ function fakeWriteGithub({
     if (method === "GET" && p.startsWith("/contents/")) {
       const path = decodeURIComponent(p.slice("/contents/".length).split("?")[0]);
       if (path === ".dsh-mmw-tools.yaml") {
-        const policy = [
-          "version: 1",
-          "branchPrefix: content/",
-          "allowlistPaths:",
-          "  - src/**",
-          "  - AGENTS.md",
-          "denylistPaths:",
-          "  - AGENTS.md",
-          "prDefaultDraft: true",
-          "",
-        ].join("\n");
+        const policyText =
+          state.policy ??
+          [
+            "version: 1",
+            "branchPrefix: content/",
+            "allowlistPaths:",
+            "  - src/**",
+            "  - AGENTS.md",
+            "denylistPaths:",
+            "  - AGENTS.md",
+            "prDefaultDraft: true",
+            "",
+          ].join("\n");
         return json({
           type: "file",
           encoding: "base64",
           sha: "policy-sha",
-          content: Buffer.from(policy).toString("base64"),
+          content: Buffer.from(policyText).toString("base64"),
         });
       }
       if (path === "src/a.txt") {
@@ -736,10 +747,44 @@ function fakeWriteGithub({
       return json(state.openPr ? [state.pr] : []);
     }
     if (method === "POST" && p === "/pulls") {
-      state.pr = { ...state.pr, draft: init.body?.draft !== false };
+      const payload = typeof init.body === "string" ? JSON.parse(init.body) : (init.body ?? {});
+      state.pr = {
+        ...state.pr,
+        draft: payload.draft !== false,
+        body: payload.body ?? "",
+        title: payload.title ?? "",
+        head: { ref: payload.head ?? state.pr.head.ref, sha: state.head },
+        base: { ref: payload.base ?? state.pr.base.ref, sha: BASE_SHA },
+      };
       return json({ ...state.pr, html_url: "https://github.com/mmw-devs/ffxiv-race-ops/pull/11" }, 201);
     }
     if (method === "GET" && p === "/pulls/11") return json(state.pr);
+    if (method === "GET" && p === "/pulls/11/reviews") return json(state.reviews);
+    if (method === "POST" && p === "/pulls/11/reviews") {
+      const payload = typeof init.body === "string" ? JSON.parse(init.body) : (init.body ?? {});
+      const record = {
+        id: 900 + state.reviews.length,
+        body: payload.body ?? "",
+        user: { login: "mmw-tools-app[bot]", type: "Bot" },
+        submitted_at: "2026-01-01T00:00:00Z",
+        html_url: `https://github.com/mmw-devs/ffxiv-race-ops/pull/11#review-${900 + state.reviews.length}`,
+      };
+      state.reviews.push(record);
+      return json(record, 201);
+    }
+    if (method === "GET" && p === "/issues/11/comments") return json(state.comments);
+    if (method === "POST" && p === "/issues/11/comments") {
+      const payload = typeof init.body === "string" ? JSON.parse(init.body) : (init.body ?? {});
+      const record = {
+        id: 800 + state.comments.length,
+        body: payload.body ?? "",
+        user: { login: "mmw-tools-app[bot]", type: "Bot" },
+        created_at: "2026-01-01T00:00:00Z",
+        html_url: `https://github.com/mmw-devs/ffxiv-race-ops/pull/11#issuecomment-${800 + state.comments.length}`,
+      };
+      state.comments.push(record);
+      return json(record, 201);
+    }
     if (method === "GET" && p.startsWith("/pulls/11/commits")) {
       return json([{ commit: { message: state.commitMessage } }]);
     }
@@ -748,6 +793,7 @@ function fakeWriteGithub({
       const patch = typeof init.body === "string" ? JSON.parse(init.body) : (init.body ?? {});
       if (patch.state === "closed") state.pr = { ...state.pr, state: "closed" };
       if (patch.draft === false) state.pr = { ...state.pr, draft: false };
+      if (typeof patch.body === "string") state.pr = { ...state.pr, body: patch.body };
       return json(state.pr);
     }
     if (method === "PUT" && p === "/pulls/11/merge") {
@@ -781,14 +827,20 @@ function fakeReadCache() {
 }
 
 function makeWriteCore(overrides = {}) {
-  const gh = fakeWriteGithub({
+  const gh = overrides.gh ?? fakeWriteGithub({
     ...(overrides.head ? { head: overrides.head } : {}),
+    openPr: overrides.openPr ?? true,
     contract: overrides.contract ?? null,
     headContract: overrides.headContract ?? null,
     commitMessage: overrides.commitMessage ?? "",
+    policy: overrides.policy ?? null,
+    prBody: overrides.prBody ?? "",
+    comments: overrides.comments ?? [],
+    reviews: overrides.reviews ?? [],
   });
   const auth = fakeAuthService({
     name: overrides.authName ?? "张三",
+    id: overrides.authId ?? "ou_zhangsan",
     operations: overrides.operations ?? [
       "race-ops.repo_read",
       "race-ops.repo_clone",
@@ -799,6 +851,7 @@ function makeWriteCore(overrides = {}) {
       "race-ops.pr_create",
       "race-ops.pr_close",
       "race-ops.pr_merge",
+      "race-ops.pr_review",
     ],
   });
   const minted = [];
@@ -1378,6 +1431,94 @@ console.log("\n--- read proxy ---");
     "read-credential-required",
     "no credential is refused"
   );
+}
+
+console.log("\n--- identity markers and review checklist ---");
+{
+  const policy = [
+    "version: 1",
+    "branchPrefix: content/",
+    "allowlistPaths:",
+    "  - src/**",
+    "denylistPaths:",
+    "  - AGENTS.md",
+    "prDefaultDraft: false",
+    "requireFeishuIdentity: true",
+    "requireReviewApproval: true",
+    "",
+  ].join("\n");
+  const gh = fakeWriteGithub({ policy, openPr: false });
+  const submitter = makeWriteCore({ gh, policy, authId: "ou_zhangsan", authName: "张三" });
+  const reviewer = makeWriteCore({ gh, policy, authId: "ou_lisi", authName: "李四" });
+
+  const edit = await submitter.core.writeRepoEdit({
+    feishuToken: "fs",
+    branch: "content/feat",
+    baseSha: BASE_SHA,
+    message: "update content",
+    edits: [{ path: "src/a.txt", mode: "replace", find: "hello world", replace: "hello" }],
+  });
+  truthy(edit.new_commit_sha, "a content edit returns a commit");
+  const commitCall = gh.calls.find((call) => call.method === "POST" && call.url.endsWith("/git/commits"));
+  const commitPayload = JSON.parse(commitCall.init.body);
+  truthy(commitPayload.message.includes("Feishu-Member-Id: ou_zhangsan"), "commit carries the Feishu member id");
+  truthy(commitPayload.message.includes("Feishu-Member-Name: 张三"), "commit carries the Feishu display name");
+
+  const created = await submitter.core.writePrCreate({
+    feishuToken: "fs",
+    head: "content/feat",
+    title: "测试 PR",
+    body: "这是描述",
+  });
+  truthy(gh.state.pr.body.includes("mmw-tools-identity"), "PR body carries the identity marker");
+  truthy(!gh.state.pr.body.includes("Feishu-Member-Id:"), "PR body does not use commit trailers");
+
+  await rejectsWith(
+    () => submitter.core.approvePrMerge({ feishuToken: "fs", prNumber: created.number }),
+    "review-approval-required",
+    "merge approval is refused before a review"
+  );
+  await rejectsWith(
+    () => submitter.core.writePrReview({
+      feishuToken: "fs",
+      pr_number: created.number,
+      verdict: "approve",
+    }),
+    "review-self-denied",
+    "the submitter cannot review their own PR"
+  );
+
+  const reviewed = await reviewer.core.writePrReview({
+    feishuToken: "fs",
+    pr_number: created.number,
+    verdict: "approve",
+    message: "内容正确",
+  });
+  eq(reviewed.reviewer.id, "ou_lisi", "review records the reviewer Feishu id");
+  eq(reviewed.review_state.status, "approved", "the review state machine reaches approved");
+  truthy(reviewed.review_state.approved, "a current-head approval is present");
+  eq(gh.state.reviews.length, 1, "a bot GitHub review is created");
+  eq(gh.state.comments.length, 1, "a visible PR comment is created");
+
+  const approval = await submitter.core.approvePrMerge({
+    feishuToken: "fs",
+    prNumber: created.number,
+  });
+  truthy(approval.approval_id, "merge approval succeeds after review");
+  const merged = await submitter.core.writePrMerge({
+    feishuToken: "fs",
+    pr_number: created.number,
+    approval_id: approval.approval_id,
+  });
+  eq(merged.merged, true, "merge completes after review");
+
+  // A human-authored PR keeps GitHub's native review rules; the broker review
+  // policy only tracks bot-authored content PRs.
+  const human = fakeWriteGithub({ policy, openPr: true, prBody: "human PR" });
+  human.state.pr.user = { login: "alice", type: "User" };
+  const humanCore = makeWriteCore({ gh: human, policy, authId: "ou_lisi", authName: "李四" });
+  const humanApproval = await humanCore.core.approvePrMerge({ feishuToken: "fs", prNumber: 11 });
+  truthy(humanApproval.approval_id, "human-authored PR is not blocked by bot review policy");
 }
 
 console.log("\n--- safeEqual ---");

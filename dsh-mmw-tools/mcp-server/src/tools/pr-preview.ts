@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 
 import { GithubRefusedError } from "../guard.js";
 import { brokerRead, brokerReadEnabled } from "../broker-read.js";
+import { derivePrStatus, type PrStatus, type ReviewIdentity, type ReviewState } from "./review-types.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -32,6 +33,8 @@ export interface CheckSummary {
 
 export interface PrPreviewResult {
   number: number;
+  /** Human-facing PR status: 待审 / 需修改 / 已批准 / 可合并 / 已合并 / 已关闭 / 草稿. */
+  status: PrStatus;
   state: string;
   is_draft: boolean;
   merge_state: string;
@@ -45,6 +48,9 @@ export interface PrPreviewResult {
   checks: CheckSummary[];
   waited_seconds: number;
   note: string;
+  /** Present when the repository policy enables Feishu identity / review approval. */
+  review_state?: ReviewState;
+  review_identity?: ReviewIdentity;
 }
 
 /** The hosting integration that publishes previews for this repository. */
@@ -172,7 +178,11 @@ async function viewPrThroughBroker(
   repo: string,
   number: number
 ): Promise<PrView> {
-  const data = await brokerRead<{ pr?: unknown }>(
+  const data = await brokerRead<{
+    pr?: unknown;
+    review_state?: ReviewState;
+    review_identity?: ReviewIdentity;
+  }>(
     { brokerUrl: cfg.brokerUrl ?? "", writeAuthFile: cfg.writeAuthFile ?? "" },
     "/v1/read/pr",
     { repo, number: String(number) }
@@ -187,6 +197,9 @@ async function viewPrThroughBroker(
     headRefOid: typeof head.sha === "string" ? head.sha : "",
     headRefName: typeof head.ref === "string" ? head.ref : "",
     url: typeof pr.html_url === "string" ? pr.html_url : "",
+    merged: Boolean(pr.merged_at),
+    reviewState: data.review_state,
+    reviewIdentity: data.review_identity,
   };
 }
 
@@ -198,6 +211,9 @@ interface PrView {
   headRefOid: string;
   headRefName: string;
   url: string;
+  merged?: boolean;
+  reviewState?: ReviewState;
+  reviewIdentity?: ReviewIdentity;
 }
 
 /**
@@ -258,6 +274,13 @@ export async function prPreview(
   const hasPreview = Boolean(snapshot.branchPreviewUrl ?? snapshot.previewUrl);
   return {
     number: view.number,
+    status: derivePrStatus({
+      state: view.state,
+      draft: view.isDraft,
+      mergeState: view.mergeStateStatus,
+      merged: view.merged,
+      reviewState: view.reviewState,
+    }),
     state: view.state,
     is_draft: view.isDraft,
     merge_state: view.mergeStateStatus ?? "UNKNOWN",
@@ -271,5 +294,9 @@ export async function prPreview(
     note: hasPreview
       ? "分支预览会随新提交变化；给用户看 branch_preview_url。"
       : `还没有预览：${PREVIEW_CHECK_NAME} 的 check 尚未产出链接（等了 ${waited}s）。CI 跑完后用更大的 wait_seconds 再查一次。`,
+    ...(view.reviewState !== undefined ? { review_state: view.reviewState } : {}),
+    ...(view.reviewIdentity !== undefined
+      ? { review_identity: view.reviewIdentity }
+      : {}),
   };
 }
