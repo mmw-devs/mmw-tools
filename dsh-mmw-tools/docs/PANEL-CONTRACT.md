@@ -1,7 +1,8 @@
 # Panel contract — the plugin's user-visible state machine
 
 Status: agreed 2026-10-26; amended 2026-11-11 for the Feishu credential path;
-amended 2026-11-13 to remove the GitHub user login. This is the acceptance
+amended 2026-11-13 to remove the GitHub user login; amended 2026-12-18 for the
+synced-config `apply` argument. This is the acceptance
 standard for the panel and tool surface. If an implementation disagrees with
 this document, the document wins.
 
@@ -163,6 +164,9 @@ Explicitly **not** in this payload: `sessionPath`, `accessTokenMasked`,
    `binding`, and `brokerUrl`; no token material.
 9. There is exactly one settings section, `id = mmw-tools`; no
    `mmw-tools-feishu` section and no GitHub controls.
+10. Section registration does not read a React runtime from `apply`'s second
+    argument: DSH passes the synced Config there, a Proxy that returns a
+    reference object for every property name, and the panel still registers.
 
 ## 10. Removed by this contract
 

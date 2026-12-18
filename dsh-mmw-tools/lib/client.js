@@ -284,11 +284,15 @@ window.__ModuleLoader__.load({
     /**
      * Register the panel. React comes from the bundle wrapper's scope
      * (build-client.mjs requires it and inlines this file beside it).
+     *
+     * Do not look for a runtime on the second `apply` argument: DSH passes the
+     * plugin's synced Config there, and that Proxy returns a truthy reference
+     * object for every property name (including `runtime`). The panel must use
+     * the bundle-scope React directly.
      */
-    function apply(ctx, opts) {
+    function apply(ctx) {
       try {
-        const runtime = (opts && opts.runtime) || (ctx && ctx.__mmwToolsRuntime) || null;
-        const Panel = buildFeishuPanel(runtime);
+        const Panel = buildFeishuPanel(null);
         ctx.slots.inject("settings.section", () =>
           ctx.slots.register(
             {
