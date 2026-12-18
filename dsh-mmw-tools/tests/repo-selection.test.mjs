@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { PolicyGate } from "../lib/gate/gate.js";
 import { RepoRegistry, repoKey } from "../lib/gate/repo-registry.js";
-import { buildRepoEntries, mcpBindingEnv, mergeRepoCacheEntries, normalizeBinding } from "../lib/index.js";
+import { buildRepoEntries, mcpBindingEnv, mergeRepoCacheEntries, normalizeBinding, resolveRefreshedRepoSelection } from "../lib/index.js";
 import { readRepoRegistryCache, writeRepoRegistryCache } from "../lib/gate/repo-cache.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -209,6 +209,55 @@ const fakeAuth = { routes: async () => routes };
   ]);
   truthy(added[0].workingDir.includes("new-repo"), "new registry repo gets a derived working directory");
   truthy(added[0].tokenFile.includes("new-repo"), "new registry repo gets its own token file");
+
+  // Regression: a repository added in the admin UI is absent from the
+  // profile and from any local cache. select_repo must merge the refreshed
+  // table before validating the selection, not reject it against startup entries.
+  const startupOnly = [entry("mmw-devs/ffxiv-race-ops")];
+  const { entries: refreshed, known } = resolveRefreshedRepoSelection(
+    startupOnly,
+    [
+      {
+        key: "mmw-devs/mmw-review-system",
+        owner: "mmw-devs",
+        name: "mmw-review-system",
+        baseBranch: "lane/content",
+        branchPrefix: "content/",
+        allowlistPaths: ["content/**"],
+        denylistPaths: [".github/**"],
+      },
+    ],
+    "MMW-Devs/MMW-Review-System"
+  );
+  eq(known, "mmw-devs/mmw-review-system", "registry-only repository is resolved after refresh");
+  eq(
+    new RepoRegistry(refreshed, refreshed[0].key).select("session-new", known).ok,
+    true,
+    "selection succeeds against the refreshed registry"
+  );
+  truthy(
+    refreshed[0].workingDir.includes("mmw-review-system"),
+    "newly refreshed repository gets a derived working directory"
+  );
+  eq(
+    resolveRefreshedRepoSelection(
+      startupOnly,
+      [
+        {
+          key: "mmw-devs/mmw-review-system",
+          owner: "mmw-devs",
+          name: "mmw-review-system",
+          baseBranch: "lane/content",
+          branchPrefix: "content/",
+          allowlistPaths: ["content/**"],
+          denylistPaths: [".github/**"],
+        },
+      ],
+      "mmw-devs/not-enabled"
+    ).known,
+    null,
+    "unknown repository is still refused after refresh"
+  );
 
   const dir = mkdtempSync(path.join(tmpdir(), "mmw-repo-cache-"));
   const file = path.join(dir, "repos.json");

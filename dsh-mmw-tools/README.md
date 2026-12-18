@@ -195,7 +195,7 @@ repos:                               # 可选；额外的仓库
 
 启用飞书后，auth core 的仓库注册表（`GET /v1/agent/repos`，在 **Admin → 仓库注册表** 管理）是仓库坐标的权威；写规则来自该仓库 base 分支上的 `.dsh-mmw-tools.yaml`。该规则文件还可以设置 `requireFeishuIdentity`（写操作与 PR 必须带飞书提交人身份）和 `requireReviewApproval`（由机器人提交的 PR 合并前需要非提交人的批准、且当前提交不能有请求修改）。`select_repo` 绑定前先刷新注册表，拒绝没有启用的仓库。然后它读取该仓库的 grants（`GET /v1/agent/routes?repo=`），如果成员在那里没有 `select_repo` 角色就拒绝绑定；业务调用使用同一张按仓库的表，所以所选仓库没有授权的成员拿到的是空 operation 表，而不是全局角色集。Grants 在 **Admin → 成员 → 仓库授权** 按成员编辑。
 规则文件通过 broker 读取（`GET /repo-policy?repo=`），从不直接从 GitHub 读。文件缺失、非法或不可达都会让选择失败，返回 `[mmw_policy_unavailable]`；绝不会回退到 profile 里的副本。解析出的 allow/deny 列表、`branchPrefix`、`preflight` 和 `bootstrap` 会覆盖内存条目，并缓存给 MCP；MCP 每次调用重新读取缓存。
-因为 DSH 在加载时同步注册工具，最后一次成功刷新会缓存到 `~/.dsh/mmw-tools-repos.json`（0600），下次启动覆盖到 profile 上；因此在 admin UI 新增的仓库要等插件 reload 后才出现。没有启用飞书的 profile 继续使用 profile 文件里的 `repos`。
+因为 DSH 在加载时同步注册工具，最后一次成功刷新会缓存到 `~/.dsh/mmw-tools-repos.json`（0600），下次启动覆盖到 profile 上；`select_repo` 在绑定前先刷新并合并注册表，再按合并后的仓库列表校验，因此 admin UI 新增的仓库不用等插件 reload 即可直接选择。MCP 子进程按调用读取缓存，也能解析启动后才新增的仓库。没有启用飞书的 profile 继续使用 profile 文件里的 `repos`。
 
 | 字段 | 含义 |
 |---|---|
