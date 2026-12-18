@@ -398,17 +398,38 @@ export function mergeRepoCacheEntries(configured, cached) {
     });
 }
 /**
- * Resolve a selection against a freshly refreshed auth-core registry.
+ * Apply an auth-core registry refresh to the plugin's single in-memory table.
  *
- * A repository added in the admin UI may be missing from this process's
- * startup registry and cache. Merge the refreshed table first and validate
- * the requested name against the merged entries so the first `select_repo`
- * succeeds without waiting for a plugin reload.
+ * The registry is the only source of repository availability. Replace the
+ * current entries before any later lookup (selection, workspace mode, auth)
+ * happens, so no caller can observe an old table beside a refreshed one.
  */
-export function resolveRefreshedRepoSelection(current, tableRepos, requested) {
-    const entries = mergeRepoCacheEntries(current, tableRepos);
-    const registry = new RepoRegistry(entries, entries[0]?.key ?? "");
-    return { entries, known: registry.normalize(requested) };
+export function refreshRepoRegistry(registry, tableRepos, defaultRepo) {
+    const entries = mergeRepoCacheEntries(registry.entries(), tableRepos);
+    if (entries.length === 0)
+        return entries;
+    const nextDefault = defaultRepo && entries.some((entry) => entry.key === defaultRepo)
+        ? defaultRepo
+        : entries[0].key;
+    registry.replace(entries, nextDefault);
+    return entries;
+}
+/**
+ * Resolve a repository's auth client from the same current registry table.
+ * This is the only lookup path used by select_repo and token minting.
+ */
+export function createRepoAuthResolver(registry, cache, create) {
+    return (key) => {
+        const existing = cache.get(key);
+        if (existing)
+            return existing;
+        const entry = registry.entry(key);
+        if (!entry)
+            throw new Error(`未知仓库：${key}`);
+        const created = create(entry);
+        cache.set(key, created);
+        return created;
+    };
 }
 export function normalizeBinding(raw) {
     const str = (v, fallback) => typeof v === "string" && v.length > 0 ? v : fallback;
@@ -925,23 +946,13 @@ export function apply(ctx, config) {
     // its own file, so two sessions bound to different repositories cannot
     // overwrite each other's credential.
     const authByRepo = new Map([[defaultRepoKey, auth]]);
-    const authFor = (key) => {
-        const existing = authByRepo.get(key);
-        if (existing)
-            return existing;
-        const entry = repos.entry(key);
-        if (!entry)
-            throw new Error(`未知仓库：${key}`);
-        const created = new BrokerAuth({
-            brokerUrl,
-            installationTokenFile: entry.tokenFile,
-            writeAuthFile: writeAuthPath(),
-            repository: key,
-            feishu,
-        });
-        authByRepo.set(key, created);
-        return created;
-    };
+    const authFor = createRepoAuthResolver(repos, authByRepo, (entry) => new BrokerAuth({
+        brokerUrl,
+        installationTokenFile: entry.tokenFile,
+        writeAuthFile: writeAuthPath(),
+        repository: entry.key,
+        feishu,
+    }));
     const flow = auth;
     const gate = new PolicyGate({
         auth: feishu,
@@ -1095,19 +1106,16 @@ export function apply(ctx, config) {
                     if (table.repos.length === 0) {
                         throw new Error("[mmw_policy_unavailable] 授权服务没有启用任何仓库，请联系管理员");
                     }
-                    const current = repos
-                        .keys()
-                        .map((key) => repos.entry(key))
-                        .filter(Boolean);
-                    const { entries: refreshed, known } = resolveRefreshedRepoSelection(current, table.repos, requested);
-                    if (!known) {
-                        throw new Error(`[mmw_route_denied] 未知仓库 ${JSON.stringify(requested)}；可用仓库：${refreshed
-                            .map((entry) => entry.key)
-                            .join(", ")}`);
+                    refreshRepoRegistry(repos, table.repos, table.defaultRepo);
+                    for (const key of [...authByRepo.keys()]) {
+                        if (!repos.entry(key))
+                            authByRepo.delete(key);
                     }
-                    const registered = table.repos.find((repo) => repo.key === known);
-                    if (!registered) {
-                        throw new Error(`[mmw_route_denied] 仓库 ${known} 未在授权服务注册表中启用`);
+                    const known = repos.normalize(requested);
+                    if (!known) {
+                        throw new Error(`[mmw_route_denied] 未知仓库 ${JSON.stringify(requested)}；可用仓库：${repos
+                            .keys()
+                            .join(", ")}`);
                     }
                     let grantTable;
                     try {
@@ -1129,26 +1137,24 @@ export function apply(ctx, config) {
                     catch (err) {
                         throw new Error(`[mmw_policy_unavailable] 无法读取仓库规则：${err instanceof Error ? err.message : String(err)}`);
                     }
-                    const merged = refreshed.map((entry) => entry.key === known
-                        ? {
-                            ...entry,
-                            branchPrefix: repoPolicy.rules.branchPrefix,
-                            allowlistPaths: [...repoPolicy.rules.allowlistPaths],
-                            denylistPaths: [...repoPolicy.rules.denylistPaths],
-                            preflight: { ...repoPolicy.rules.preflight },
-                            bootstrap: { ...repoPolicy.rules.bootstrap },
-                            prDefaultDraft: repoPolicy.rules.prDefaultDraft,
-                        }
-                        : entry);
-                    const nextDefault = table.defaultRepo && merged.some((entry) => entry.key === table.defaultRepo)
-                        ? table.defaultRepo
-                        : merged[0].key;
-                    repos.replace(merged, nextDefault);
+                    const currentEntry = repos.entry(known);
+                    if (!currentEntry) {
+                        throw new Error(`[mmw_route_denied] 仓库 ${known} 已在刷新后的注册表中移除`);
+                    }
+                    repos.update(known, {
+                        ...currentEntry,
+                        branchPrefix: repoPolicy.rules.branchPrefix,
+                        allowlistPaths: [...repoPolicy.rules.allowlistPaths],
+                        denylistPaths: [...repoPolicy.rules.denylistPaths],
+                        preflight: { ...repoPolicy.rules.preflight },
+                        bootstrap: { ...repoPolicy.rules.bootstrap },
+                        prDefaultDraft: repoPolicy.rules.prDefaultDraft,
+                    });
                     writeRepoRegistryCache({
                         fetchedAt: Date.now(),
                         policyRevision: table.policyRevision,
                         defaultRepo: table.defaultRepo,
-                        repos: merged,
+                        repos: repos.entries(),
                     });
                 }
                 const requestedKey = repos.normalize(requested);

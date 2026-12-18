@@ -193,9 +193,9 @@ repos:                               # 可选；额外的仓库
 
 `repoBinding` 永远是第一个（默认）仓库。每个 `repos` 条目用相同字段合并，省略的字段回退到默认值。会话必须先调用 `mcp__mmw-tools__select_repo`，之后不能再切换仓库。插件把选中的 `owner/name` 通过 `_meta.mmwRepo` 和 `MMW_REPOS` 传给 MCP 子进程；每个仓库有自己的工作副本和 installation-token 文件（`~/.dsh/dsh-mmw-tools-installation-<owner>-<name>.json`）。broker 的 token 请求带 `?repo=`，所以签出的 token 绑定所选仓库，而不是默认仓库。
 
-启用飞书后，auth core 的仓库注册表（`GET /v1/agent/repos`，在 **Admin → 仓库注册表** 管理）是仓库坐标的权威；写规则来自该仓库 base 分支上的 `.dsh-mmw-tools.yaml`。该规则文件还可以设置 `requireFeishuIdentity`（写操作与 PR 必须带飞书提交人身份）和 `requireReviewApproval`（由机器人提交的 PR 合并前需要非提交人的批准、且当前提交不能有请求修改）。`select_repo` 绑定前先刷新注册表，拒绝没有启用的仓库。然后它读取该仓库的 grants（`GET /v1/agent/routes?repo=`），如果成员在那里没有 `select_repo` 角色就拒绝绑定；业务调用使用同一张按仓库的表，所以所选仓库没有授权的成员拿到的是空 operation 表，而不是全局角色集。Grants 在 **Admin → 成员 → 仓库授权** 按成员编辑。
-规则文件通过 broker 读取（`GET /repo-policy?repo=`），从不直接从 GitHub 读。文件缺失、非法或不可达都会让选择失败，返回 `[mmw_policy_unavailable]`；绝不会回退到 profile 里的副本。解析出的 allow/deny 列表、`branchPrefix`、`preflight` 和 `bootstrap` 会覆盖内存条目，并缓存给 MCP；MCP 每次调用重新读取缓存。
-因为 DSH 在加载时同步注册工具，最后一次成功刷新会缓存到 `~/.dsh/mmw-tools-repos.json`（0600），下次启动覆盖到 profile 上；`select_repo` 在绑定前先刷新并合并注册表，再按合并后的仓库列表校验，因此 admin UI 新增的仓库不用等插件 reload 即可直接选择。MCP 子进程按调用读取缓存，也能解析启动后才新增的仓库。没有启用飞书的 profile 继续使用 profile 文件里的 `repos`。
+启用飞书后，auth core 的仓库注册表（`GET /v1/agent/repos`，在 **Admin → 仓库注册表** 管理）是仓库坐标的权威；写规则来自该仓库 base 分支上的 `.dsh-mmw-tools.yaml`。该规则文件还可以设置 `requireFeishuIdentity`（写操作与 PR 必须带飞书提交人身份）和 `requireReviewApproval`（由机器人提交的 PR 合并前需要非提交人的批准、且当前提交不能有请求修改）。`select_repo` 绑定前先刷新注册表，并立即用刷新结果替换进程内唯一的仓库表；后续的仓库校验、规则读取和按仓库认证构造都只读这张表。它拒绝没有启用的仓库，然后读取该仓库的 grants（`GET /v1/agent/routes?repo=`），如果成员在那里没有 `select_repo` 角色就拒绝绑定；业务调用使用同一张按仓库的表，所以所选仓库没有授权的成员拿到的是空 operation 表，而不是全局角色集。Grants 在 **Admin → 成员 → 仓库授权** 按成员编辑。
+规则文件通过 broker 读取（`GET /repo-policy?repo=`），从不直接从 GitHub 读。文件缺失、非法或不可达都会让选择失败，返回 `[mmw_policy_unavailable]`；绝不会回退到 profile 里的副本。解析出的 allow/deny 列表、`branchPrefix`、`preflight`、`bootstrap` 和 `prDefaultDraft` 会写回同一张仓库表里的当前条目；缓存从这张表导出，供 MCP 每次调用重新读取。
+因为 DSH 在加载时同步注册工具，最后一次成功刷新会缓存到 `~/.dsh/mmw-tools-repos.json`（0600），下次启动覆盖到 profile 上；`select_repo` 在绑定前先刷新注册表并整表替换进程内的唯一仓库表，再按这张表校验，因此 admin UI 新增的仓库不用等插件 reload 即可直接选择。刷新时若某个已构造认证对象对应的仓库已不在表中，会一并删除。MCP 子进程按调用读取缓存，也能解析启动后才新增的仓库。没有启用飞书的 profile 继续使用 profile 文件里的 `repos`。
 
 | 字段 | 含义 |
 |---|---|
@@ -319,7 +319,7 @@ plugin token 进入最后一天后会自动轮换：一个六小时一次的 wat
 
 | 工具 | 用途 |
 |---|---|
-| `select_repo` | 把本会话绑定到 auth-core 注册表中启用的一个仓库。业务工具之前必须调用；未选择的会话会收到 `[mmw_route_denied]`，切换到另一个仓库会被拒绝。它在路由表之前由本地会话状态决定，所以滞后的角色表不会阻塞选择；先刷新注册表，再读按仓库的 grants，成员没有 `select_repo` 角色会被拒绝。它还通过 broker 读 `.dsh-mmw-tools.yaml`，文件缺失或非法时失败关闭。注册表和规则结果会缓存，供下次插件加载和 MCP 逐次调用使用 |
+| `select_repo` | 把本会话绑定到 auth-core 注册表中启用的一个仓库。业务工具之前必须调用；未选择的会话会收到 `[mmw_route_denied]`，切换到另一个仓库会被拒绝。它在路由表之前由本地会话状态决定，所以滞后的角色表不会阻塞选择；先刷新注册表并用它替换进程内唯一仓库表，再校验仓库、读按仓库的 grants，成员没有 `select_repo` 角色会被拒绝。它还通过 broker 读 `.dsh-mmw-tools.yaml`，文件缺失或非法时失败关闭；规则写回同一张表的条目。注册表和规则结果会缓存，供下次插件加载和 MCP 逐次调用使用 |
 | `repo_status` | 分支、dirty 标记、HEAD SHA、未提交文件；remote URL 里的凭据会被脱敏 |
 | `repo_clone` | 有 broker 读凭据时，下载 broker 生成的 bundle 并在本地 clone；否则把 base 分支浅克隆到 `workingDir` |
 | `repo_pull` | 有 broker 读凭据时，下载 bundle 后 fetch 并重置本地分支；否则 `git pull --rebase origin <branch>`。工作树 dirty 时都拒绝 |
