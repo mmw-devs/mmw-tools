@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { PolicyGate } from "../lib/gate/gate.js";
 import { RepoRegistry, repoKey } from "../lib/gate/repo-registry.js";
-import { buildRepoEntries, mcpBindingEnv, mergeRepoCacheEntries, normalizeBinding, resolveRefreshedRepoSelection } from "../lib/index.js";
+import { buildRepoEntries, createRepoAuthResolver, mcpBindingEnv, mergeRepoCacheEntries, normalizeBinding, refreshRepoRegistry } from "../lib/index.js";
 import { readRepoRegistryCache, writeRepoRegistryCache } from "../lib/gate/repo-cache.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -211,11 +211,14 @@ const fakeAuth = { routes: async () => routes };
   truthy(added[0].tokenFile.includes("new-repo"), "new registry repo gets its own token file");
 
   // Regression: a repository added in the admin UI is absent from the
-  // profile and from any local cache. select_repo must merge the refreshed
-  // table before validating the selection, not reject it against startup entries.
-  const startupOnly = [entry("mmw-devs/ffxiv-race-ops")];
-  const { entries: refreshed, known } = resolveRefreshedRepoSelection(
-    startupOnly,
+  // profile and from any local cache. The refresh replaces the single
+  // in-memory registry before validation, lookup, and auth creation.
+  const startupRegistry = new RepoRegistry(
+    [entry("mmw-devs/ffxiv-race-ops")],
+    "mmw-devs/ffxiv-race-ops"
+  );
+  const refreshed = refreshRepoRegistry(
+    startupRegistry,
     [
       {
         key: "mmw-devs/mmw-review-system",
@@ -227,36 +230,42 @@ const fakeAuth = { routes: async () => routes };
         denylistPaths: [".github/**"],
       },
     ],
-    "MMW-Devs/MMW-Review-System"
+    null
   );
+  eq(refreshed.length, 1, "refresh replaces the current registry with the authoritative list");
+  eq(startupRegistry.entry("mmw-devs/ffxiv-race-ops"), undefined, "stale startup entry is gone");
+  const known = startupRegistry.normalize("MMW-Devs/MMW-Review-System");
   eq(known, "mmw-devs/mmw-review-system", "registry-only repository is resolved after refresh");
   eq(
-    new RepoRegistry(refreshed, refreshed[0].key).select("session-new", known).ok,
+    startupRegistry.select("session-new", known).ok,
     true,
     "selection succeeds against the refreshed registry"
   );
   truthy(
-    refreshed[0].workingDir.includes("mmw-review-system"),
+    startupRegistry.entry(known).workingDir.includes("mmw-review-system"),
     "newly refreshed repository gets a derived working directory"
   );
+
+  const authCreates = [];
+  const authCache = new Map();
+  const resolveAuth = createRepoAuthResolver(startupRegistry, authCache, (repo) => {
+    authCreates.push(repo);
+    return { repository: repo.key, tokenFile: repo.tokenFile };
+  });
+  const resolved = resolveAuth(known);
+  eq(resolved.repository, "mmw-devs/mmw-review-system", "authFor resolves the refreshed repository");
+  eq(authCreates.length, 1, "authFor builds the client from the refreshed entry");
+  eq(resolveAuth(known), resolved, "authFor reuses the per-repository client cache");
+
   eq(
-    resolveRefreshedRepoSelection(
-      startupOnly,
-      [
-        {
-          key: "mmw-devs/mmw-review-system",
-          owner: "mmw-devs",
-          name: "mmw-review-system",
-          baseBranch: "lane/content",
-          branchPrefix: "content/",
-          allowlistPaths: ["content/**"],
-          denylistPaths: [".github/**"],
-        },
-      ],
-      "mmw-devs/not-enabled"
-    ).known,
+    startupRegistry.normalize("mmw-devs/not-enabled"),
     null,
     "unknown repository is still refused after refresh"
+  );
+  eq(
+    startupRegistry.keys().join(","),
+    "mmw-devs/mmw-review-system",
+    "unknown-repository errors list the refreshed table"
   );
 
   const dir = mkdtempSync(path.join(tmpdir(), "mmw-repo-cache-"));

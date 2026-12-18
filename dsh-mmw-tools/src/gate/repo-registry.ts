@@ -22,6 +22,8 @@ export interface RepoEntry {
   repoUrl: string;
   preflight: { cmd: string; timeoutSeconds: number };
   bootstrap: { cmd: string; whenMissing: string; timeoutSeconds: number };
+  /** Last policy value read from the repository's rule file, cached for offline startup. */
+  prDefaultDraft?: boolean;
 }
 
 export function repoKey(owner: string, name: string): string {
@@ -91,11 +93,22 @@ export class RepoRegistry {
     return { ok: true, key };
   }
 
+  /** Current entries in insertion order. The only snapshot source for cache writes. */
+  entries(): RepoEntry[] {
+    return [...this.byKey.values()];
+  }
+
   /** Replace the registry after a successful auth-core refresh. */
   replace(entries: RepoEntry[], defaultKey: string): void {
     this.byKey.clear();
     for (const entry of entries) this.byKey.set(entry.key, entry);
     this.defaultKey = defaultKey;
+  }
+
+  /** Update one repository entry in place after its policy is read. */
+  update(key: string, entry: RepoEntry): void {
+    if (!this.byKey.has(key)) throw new Error(`未知仓库：${key}`);
+    this.byKey.set(key, entry);
   }
 
   /** Test seam: forget every binding. */
