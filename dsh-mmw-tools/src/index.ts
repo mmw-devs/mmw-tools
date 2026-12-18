@@ -470,6 +470,24 @@ export function mergeRepoCacheEntries(configured: RepoEntry[], cached: CachedRep
   });
 }
 
+/**
+ * Resolve a selection against a freshly refreshed auth-core registry.
+ *
+ * A repository added in the admin UI may be missing from this process's
+ * startup registry and cache. Merge the refreshed table first and validate
+ * the requested name against the merged entries so the first `select_repo`
+ * succeeds without waiting for a plugin reload.
+ */
+export function resolveRefreshedRepoSelection(
+  current: RepoEntry[],
+  tableRepos: CachedRepo[],
+  requested: string
+): { entries: RepoEntry[]; known: string | null } {
+  const entries = mergeRepoCacheEntries(current, tableRepos);
+  const registry = new RepoRegistry(entries, entries[0]?.key ?? "");
+  return { entries, known: registry.normalize(requested) };
+}
+
 export function normalizeBinding(raw: Record<string, unknown>): NormalizedBinding {  const str = (v: unknown, fallback: string) =>
     typeof v === "string" && v.length > 0 ? v : fallback;
   const list = (v: unknown) =>
@@ -1337,10 +1355,20 @@ export function apply(
             if (table.repos.length === 0) {
               throw new Error("[mmw_policy_unavailable] 授权服务没有启用任何仓库，请联系管理员");
             }
-            const known = repos.normalize(requested);
+            const current = repos
+              .keys()
+              .map((key) => repos.entry(key)!)
+              .filter(Boolean);
+            const { entries: refreshed, known } = resolveRefreshedRepoSelection(
+              current,
+              table.repos,
+              requested
+            );
             if (!known) {
               throw new Error(
-                `[mmw_route_denied] 未知仓库 ${JSON.stringify(requested)}；可用仓库：${repos.keys().join(", ")}`
+                `[mmw_route_denied] 未知仓库 ${JSON.stringify(requested)}；可用仓库：${refreshed
+                  .map((entry) => entry.key)
+                  .join(", ")}`
               );
             }
             const registered = table.repos.find((repo) => repo.key === known);
@@ -1371,8 +1399,7 @@ export function apply(
                 `[mmw_policy_unavailable] 无法读取仓库规则：${err instanceof Error ? err.message : String(err)}`
               );
             }
-            const current = repos.keys().map((key) => repos.entry(key)!).filter(Boolean);
-            const merged = mergeRepoCacheEntries(current, table.repos).map((entry) =>
+            const merged = refreshed.map((entry) =>
               entry.key === known
                 ? {
                     ...entry,

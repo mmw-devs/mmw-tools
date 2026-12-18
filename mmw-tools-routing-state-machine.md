@@ -409,6 +409,9 @@ v2 的核心变化：
 > `.dsh-mmw-tools.yaml`（`GET /repo-policy?repo=`）。文件缺失、非法或不可达时
 > 返回 `[mmw_policy_unavailable]` 并保持未绑定；读到的 allow/deny、branchPrefix、
 > preflight/bootstrap 覆盖内存 entry 与缓存，MCP 每次调用再读缓存覆盖。
+> 2026-12-18 修正：`select_repo` 先合并刷新结果与启动注册表，再按合并后的
+> 列表校验请求仓库，因此管理端新注册的仓库首次选择即可通过；MCP 子进程在启动
+> `MMW_REPOS` 快照没有该仓库时按调用读取缓存补齐配置。
 
 ### 7.3 关键规则
 - **检查顺序**：业务工具 Workspace → Auth → Policy → Repo → Transport；`select_repo` 是 Workspace → Auth → Repo（不查授权表，避免表滞后阻塞选仓）。未登录/无权限/未选仓库/工作区不归它管都不能启动 MCP。

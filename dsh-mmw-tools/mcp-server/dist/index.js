@@ -133,28 +133,70 @@ function parseRepoTable() {
     return table;
 }
 const REPO_TABLE = parseRepoTable();
-function cachedRepoRules(repoKey) {
+function repoCacheEntries() {
     const file = process.env.DSH_MMW_TOOLS_REPOS_CACHE ??
         path.join(homedir(), ".dsh", "mmw-tools-repos.json");
     try {
         const parsed = JSON.parse(readFileSync(file, "utf8"));
         if (!Array.isArray(parsed.repos))
-            return null;
-        const entry = parsed.repos.find((item) => String(item.key ?? "").toLowerCase() === repoKey);
-        return entry ?? null;
+            return [];
+        return parsed.repos.filter((item) => Boolean(item) && typeof item === "object");
     }
     catch {
-        return null;
+        return [];
     }
 }
+function nonEmptyString(value) {
+    return typeof value === "string" && value.length > 0 ? value : null;
+}
+function stringList(value) {
+    return Array.isArray(value)
+        ? value.filter((item) => typeof item === "string")
+        : null;
+}
 function cachedCommand(value, fallback) {
-    if (!value || typeof value.cmd !== "string")
-        return fallback;
+    const record = value && typeof value === "object" ? value : null;
+    const cmd = nonEmptyString(record?.cmd) ?? fallback.cmd;
+    const timeoutSeconds = typeof record?.timeoutSeconds === "number" && record.timeoutSeconds > 0
+        ? record.timeoutSeconds
+        : fallback.timeoutSeconds;
+    return { cmd, timeoutSeconds };
+}
+function cachedBootstrap(value, fallback) {
+    const record = value && typeof value === "object" ? value : null;
     return {
-        cmd: value.cmd,
-        timeoutSeconds: typeof value.timeoutSeconds === "number" && value.timeoutSeconds > 0
-            ? value.timeoutSeconds
-            : fallback.timeoutSeconds,
+        ...cachedCommand(record, fallback),
+        whenMissing: nonEmptyString(record?.whenMissing) ?? fallback.whenMissing,
+    };
+}
+function cachedRepoEnv(repoKey, fallback) {
+    const raw = repoCacheEntries().find((item) => String(item.key ?? "").toLowerCase() === repoKey);
+    if (!raw)
+        return null;
+    const owner = nonEmptyString(raw.owner)?.toLowerCase() ?? fallback?.owner;
+    const name = nonEmptyString(raw.name)?.toLowerCase() ?? fallback?.name;
+    if (!owner || !name)
+        return null;
+    const key = nonEmptyString(raw.key)?.toLowerCase() ?? `${owner}/${name}`;
+    return {
+        key,
+        owner,
+        name,
+        repoUrl: nonEmptyString(raw.repoUrl) ??
+            fallback?.repoUrl ??
+            `https://github.com/${owner}/${name}.git`,
+        workingDir: nonEmptyString(raw.workingDir) ??
+            fallback?.workingDir ??
+            path.join(homedir(), ".dsh", "workspaces", owner, name),
+        tokenFile: nonEmptyString(raw.tokenFile) ??
+            fallback?.tokenFile ??
+            path.join(homedir(), ".dsh", `dsh-mmw-tools-installation-${owner}-${name}.json`),
+        baseBranch: nonEmptyString(raw.baseBranch) ?? fallback?.baseBranch ?? "main",
+        branchPrefix: nonEmptyString(raw.branchPrefix) ?? fallback?.branchPrefix ?? "content/",
+        allowlistPaths: stringList(raw.allowlistPaths) ?? fallback?.allowlistPaths ?? [],
+        denylistPaths: stringList(raw.denylistPaths) ?? fallback?.denylistPaths ?? [],
+        preflight: cachedCommand(raw.preflight, fallback?.preflight ?? { cmd: "", timeoutSeconds: 300 }),
+        bootstrap: cachedBootstrap(raw.bootstrap, fallback?.bootstrap ?? { cmd: "", whenMissing: "", timeoutSeconds: 600 }),
     };
 }
 /** Resolve the selected repository; unknown names are refused, not defaulted. */
@@ -162,11 +204,17 @@ function configFor(repoKey) {
     const base = config();
     if (!repoKey)
         return base;
-    const entry = REPO_TABLE.get(repoKey);
+    const tableEntry = REPO_TABLE.get(repoKey);
+    const entry = cachedRepoEnv(repoKey, tableEntry) ?? tableEntry;
     if (!entry) {
-        throw new GithubRefusedError("mmw_route_denied", `未知仓库 ${repoKey}；可用仓库：${[...REPO_TABLE.keys()].join(", ") || "（未配置）"}`);
+        const available = new Set(REPO_TABLE.keys());
+        for (const item of repoCacheEntries()) {
+            const key = nonEmptyString(item.key)?.toLowerCase();
+            if (key)
+                available.add(key);
+        }
+        throw new GithubRefusedError("mmw_route_denied", `未知仓库 ${repoKey}；可用仓库：${[...available].join(", ") || "（未配置）"}`);
     }
-    const cached = cachedRepoRules(repoKey);
     return {
         ...base,
         repo: entry.key,
@@ -175,16 +223,11 @@ function configFor(repoKey) {
         repoOwner: entry.owner,
         repoName: entry.name,
         baseBranch: entry.baseBranch,
-        branchPrefix: cached?.branchPrefix ?? entry.branchPrefix,
-        allowlistPaths: cached?.allowlistPaths ?? entry.allowlistPaths,
-        denylistPaths: cached?.denylistPaths ?? entry.denylistPaths,
-        preflight: cachedCommand(cached?.preflight, entry.preflight),
-        bootstrap: {
-            ...cachedCommand(cached?.bootstrap, entry.bootstrap),
-            whenMissing: typeof cached?.bootstrap?.whenMissing === "string"
-                ? cached.bootstrap.whenMissing
-                : entry.bootstrap.whenMissing,
-        },
+        branchPrefix: entry.branchPrefix,
+        allowlistPaths: entry.allowlistPaths,
+        denylistPaths: entry.denylistPaths,
+        preflight: entry.preflight,
+        bootstrap: entry.bootstrap,
         githubToken: readTokenFromStore(entry.tokenFile) ?? base.githubToken,
     };
 }
