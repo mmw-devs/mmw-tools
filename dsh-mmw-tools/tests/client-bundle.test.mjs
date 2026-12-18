@@ -12,6 +12,7 @@
 // Run: node tests/client-bundle.test.mjs
 
 import { readFileSync, existsSync } from "node:fs";
+import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -96,8 +97,8 @@ truthy(!src.includes("mmw-tools-feishu"), "the second settings section is gone")
 
 // 4. The panel must use the runtime's React hooks (no top-level React imports).
 truthy(
-  /buildFeishuPanel\s*\(\s*runtime\s*\)/.test(src),
-  "Feishu panel built from runtime (no top-level React imports)"
+  /buildFeishuPanel\s*\(\s*null\s*\)/.test(src),
+  "Feishu panel built from the bundle-scope React (no top-level React imports)"
 );
 
 // 5. api.js and the shared route table were inlined; the GitHub API is gone.
@@ -133,6 +134,57 @@ console.log("\n--- panel controls match the contract ---");
   truthy(/setInterval\(/.test(src), "the panel polls while authorizing");
   truthy(/loginPoll\(\)/.test(src), "polling calls the Feishu login endpoint");
   truthy(/view\.signedIn/.test(src), "the panel renders from the Feishu status");
+}
+
+console.log("\n--- apply survives DSH's synced-config proxy ---");
+{
+  let registration;
+  const sandbox = {
+    window: { __ModuleLoader__: { load(value) { registration = value; } } },
+    console: { info() {}, error() {} },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(src, sandbox);
+
+  const fakeReact = {
+    useState: (value) => [value, () => {}],
+    useEffect: () => {},
+    useCallback: (fn) => fn,
+  };
+  const fakeJsx = { jsx: () => null };
+  const bundle = registration.factory((specifier) => {
+    if (specifier === "react") return fakeReact;
+    if (specifier === "react/jsx-runtime") return fakeJsx;
+    throw new Error(`unexpected require: ${specifier}`);
+  });
+
+  // DSH passes the plugin's synced Config as apply's second argument; that
+  // object answers every property read with a truthy reference. Reading it
+  // must not be mistaken for a React runtime.
+  const syncedConfig = new Proxy({}, {
+    get() { throw new Error("client apply must not read the synced-config proxy"); },
+  });
+  const registered = [];
+  const ctx = {
+    slots: {
+      inject: (_name, callback) => callback(),
+      register: (options) => {
+        registered.push(options);
+        return () => {};
+      },
+    },
+  };
+  let threw;
+  try {
+    bundle.apply(ctx, syncedConfig);
+  } catch (error) {
+    threw = error;
+  }
+  truthy(threw === undefined, "apply ignores the synced-config second argument");
+  truthy(
+    registered.length === 1 && registered[0].id === "mmw-tools",
+    "apply registers the MMW Tools settings section"
+  );
 }
 
 console.log(`\n${pass} pass, ${fail} fail`);

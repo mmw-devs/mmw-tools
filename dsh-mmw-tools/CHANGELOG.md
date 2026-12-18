@@ -2,6 +2,15 @@
 
 ## Unreleased — Feishu members can open and close PRs without a GitHub account, through a write proxy
 
+### Fixed
+
+- **The settings panel registers on current DSH again.** DSH passes the plugin's
+  synced Config as `apply`'s second argument, a Proxy that returns a truthy
+  reference object for every property name. The old `opts.runtime` probe read
+  that as a React runtime and threw before the `settings.section` was
+  registered. The panel now uses the bundle-scope `require("react")` directly;
+  `tests/client-bundle.test.mjs` covers the Proxy argument.
+
 ### Removed
 
 - **The plugin no longer has a GitHub user login.** The `MMW Tools` panel has

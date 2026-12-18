@@ -230,7 +230,7 @@ repos:                               # 可选；额外的仓库
 
 登录后，面板显示 `已登录（飞书）· <member>`，把 1 小时的 installation token 标为 `仓库令牌剩余`，把 7 天的飞书授权显示为 `飞书授权剩余`。它不渲染 GitHub 登录、刷新或撤销控件。`mmw_tools_status` 报告相同的 `mode`（`feishu` 或 `none`）。
 
-面板是纯 React + inline styles；`lib/client.js` 通过 DSH web 的 `__ModuleLoader__` factory 契约注册这个唯一的 section。
+面板是纯 React + inline styles；`lib/client.js` 通过 DSH web 的 `__ModuleLoader__` factory 契约注册这个唯一的 section。组件用的 React 来自 factory 里的 `require("react")` / `require("react/jsx-runtime")`；`apply` 的第二个参数是 DSH 传入的 synced Config（对任意属性都返回引用对象的 Proxy），不能当作 React runtime 读取。
 
 ## 飞书授权
 
