@@ -74,8 +74,10 @@ mcp__mmw-tools__select_repo
 
 启用飞书时，可用仓库由 auth core 的注册表决定：`select_repo` 先刷新
 `GET /v1/agent/repos`，只接受注册表中已启用的 `owner/name`；刷新结果缓存到
-`~/.dsh/mmw-tools-repos.json`，供下次启动同步注册工具。缓存不改变命名规则，
-也不能绕过刷新：管理端停用的仓库即使还在旧缓存里，也会在选择时被拒绝。
+`~/.dsh/mmw-tools-repos.json`，供下次启动同步注册工具。`select_repo` 把刷新结果与启动
+注册表合并后再校验，新注册仓库无需插件 reload 即可选择；MCP 子进程对启动快照中
+缺失的仓库按调用读取缓存补齐配置。缓存不改变命名规则，也不能绕过刷新：管理端
+停用的仓库即使还在旧缓存里，也会在选择时被拒绝。
 按仓库授权同样不改变命名：`GET /v1/agent/routes?repo=` 只收窄 operation
 集合，`select_repo` 与业务操作的名字保持不变；没有 grants 的仓库返回空表，
 不会生成按角色或仓库区分的别名。仓库根目录的 `.dsh-mmw-tools.yaml` 只决定

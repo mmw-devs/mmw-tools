@@ -45,7 +45,10 @@ A **run id** is created when the gate is about to decide a call to an
    `~/.dsh/mmw-tools-repos.json` (0600). That cache holds repository
    coordinates and path rules, never a credential, and it is not an audit
    sink; a failed refresh is reported in the tool error, not appended as an
-   event. The auth core records member-role and repository-grant changes in
+   event. The MCP child reads this cache per call when the repository in
+   `_meta.mmwRepo` is absent from its startup `MMW_REPOS` snapshot, so a
+   repository registered after the plugin loaded gets the same coordinates
+   and path rules without a reload. The auth core records member-role and repository-grant changes in
    its own audit table (`member-update`), not in this file.
 
 Every MCP-backed tool result is normalized by the bridge to a single

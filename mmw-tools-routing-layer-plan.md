@@ -175,7 +175,8 @@ PR 不算安全修复。
    空 operation 表，不回退全局角色。`.dsh-mmw-tools.yaml` 运行时规则已落地：
    `select_repo` 经 broker 的 `GET /repo-policy?repo=` 读取仓库根文件，缺失或非法时
    失败关闭，不退回 profile 副本；规则随注册表一起写入本地缓存，供 MCP 每次调用
-   覆盖。缓存意味着管理端新增仓库要到下一次插件加载才出现在本机可用集合中。
+   覆盖。缓存只用于启动时同步注册；`select_repo` 先刷新并合并注册表再校验，因此管理端
+   新增仓库无需等下一次插件加载即可选择；MCP 子进程按调用读取缓存解析启动后新增的仓库。
    部署 grants 前必须先给现有维护者账号按仓库授权，否则会被全拒。
 7. **approval 不绑定“人真的点了确认”**：一次性的 approval 绑定 member、PR、
    head SHA，且 5 分钟过期；但能读 `0600` 写认证文件并直接发 HTTP 的本地进程
@@ -258,6 +259,10 @@ PR 不算安全修复。
   拒绝，fail closed）。凭据文件改为同目录临时文件 + `rename` 原子写入。
   `t5-*` 脚本改用 `os.homedir()`，不再依赖 Windows 的 `USERPROFILE`。CI 矩阵
   加入 `macos-latest`。范围仍受第 3 节的边界约束：guard 不是安全边界。
+- **v15（2026-12-18）**：修复首次选择新注册仓库时的校验顺序：`select_repo` 先刷新
+  `GET /v1/agent/repos` 并与启动注册表/本地缓存合并，再校验请求的仓库；MCP 子进程在
+  启动快照找不到仓库时按调用读取 `~/.dsh/mmw-tools-repos.json` 解析配置。管理端新注册
+  仓库因此无需等插件 reload 即可选择。
 
 ## 9. 相关文档
 
