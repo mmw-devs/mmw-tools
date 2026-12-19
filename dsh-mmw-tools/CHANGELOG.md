@@ -4,6 +4,14 @@
 
 ### Fixed
 
+- **No tool invokes the `gh` CLI anymore.** The repository-operation tools used
+  to shell out to `gh` in every PR tool. The merge contract gate also ran
+  `gh pr view` / `gh api` before the broker branch, so on a machine without `gh`
+  broker-mode `pr_merge` failed with `spawn gh ENOENT`. All GitHub reads and
+  writes now go through the broker when write/read credentials are present, and
+  through the GitHub REST API with the installation token otherwise; the
+  in-MCP merge contract check runs only in the standalone REST fallback.
+  Machines no longer need `gh` installed.
 - **The settings panel registers on current DSH again.** DSH passes the plugin's
   synced Config as `apply`'s second argument, a Proxy that returns a truthy
   reference object for every property name. The old `opts.runtime` probe read

@@ -1,5 +1,8 @@
 # Increment 3 — Per-tool Hardening Checklist
 
+> **2026-12-19 更正**：本文是当时的加固清单，其中 `gh pr create` 一条只记录历史约定。
+> 当前版本不调用 `gh` CLI；PR 创建一个走 GitHub REST API，或用 broker 写代理。
+
 > **Pre-implementation checklist for v0.4.0 "Real MCP tools".**
 >
 > Each tool below lists the guards it must enforce **at the MCP server

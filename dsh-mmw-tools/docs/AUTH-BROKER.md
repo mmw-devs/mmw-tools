@@ -663,7 +663,7 @@ GHOST_BROKER_URL=http://127.0.0.1:8787 dsh --profile <profile>
 - 面板只有一个 `MMW Tools` section，内容是飞书登录/退出；没有 GitHub 按钮，
   也没有第二栏位。
 - MCP 的 `repo_edit` / `pr_create` / `pr_close` / `pr_merge` 在有写认证时走 broker；
-  没有写认证时保留旧的本地 git / `gh` 路径，供独立使用与旧测试。
+  没有写认证时保留本地 git 与 GitHub REST API 回退路径（不调用 `gh` CLI），供独立使用与旧测试。
 - 测试：`broker/tests/core.test.mjs` 覆盖只读 token、写授权、幂等、approval、
   路径 allow/deny、base 分支契约门与 close 归属；`broker/tests/server.test.mjs`
   覆盖 HTTP 路由；`tests/broker-auth.test.mjs` 覆盖飞书-only 凭据交换、repo

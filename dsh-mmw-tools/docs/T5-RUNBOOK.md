@@ -210,19 +210,16 @@ send me the output.
 > Use `pr_create` with head branch `content/e2e-<date>`, a title
 > starting with `[e2e-test]`, and a short Chinese body. Draft only.
 
-Verify from PowerShell:
+Verify on GitHub: open the pull request list for `mmw-devs/ffxiv-race-ops`,
+filter by head branch `content/e2e-<date>`, and open the PR.
 
-```powershell
-gh pr list --repo mmw-devs/ffxiv-race-ops --head "content/e2e-<date>" --json number,isDraft,files,title
-```
-
-Expect `isDraft: true` and `files` = `[public/data.json]` only.
+Expect the PR to be a draft, and its Files changed tab to list
+`public/data.json` only.
 
 ## 10. Clean up — do this even if step 9 failed
 
-```powershell
-gh pr close <number> --repo mmw-devs/ffxiv-race-ops --delete-branch
-```
+Close the PR and delete its branch `content/e2e-<date>` on the GitHub PR page
+("Close pull request" and "Delete branch").
 
 Then revoke authorization: GitHub → Settings → Applications →
 the OAuth app → Revoke. Finally, in the DSH panel, click **Revoke** so
@@ -235,7 +232,7 @@ Send me:
 - the `mmw_tools_status` output from step 5 (redact the token if it ever
   appears — it should not),
 - the `repo_edit` result JSON from steps 8 and 8b,
-- the `gh pr list` output from step 9,
+- the PR number, draft status and Files changed list from step 9,
 - any refusal message verbatim.
 
 I will then check the audit trail:

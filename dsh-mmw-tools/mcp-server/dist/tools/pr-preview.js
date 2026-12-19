@@ -1,9 +1,7 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { GithubRefusedError } from "../guard.js";
 import { brokerRead, brokerReadEnabled } from "../broker-read.js";
+import { githubJson, pullMergeState, pullState, } from "../github-rest.js";
 import { derivePrStatus } from "./review-types.js";
-const execFileAsync = promisify(execFile);
 /** The hosting integration that publishes previews for this repository. */
 const PREVIEW_CHECK_NAME = "Cloudflare Pages";
 /** Preview links must live on the hosting provider, not anywhere the page says. */
@@ -11,14 +9,6 @@ const PREVIEW_HOST_SUFFIX = "pages.dev";
 const MAX_WAIT_SECONDS = 120;
 const POLL_INTERVAL_MS = 3_000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function gh(args, cwd) {
-    const { stdout } = await execFileAsync("gh", args, {
-        cwd,
-        env: { ...process.env },
-        maxBuffer: 8 * 1024 * 1024,
-    });
-    return stdout;
-}
 function isPreviewUrl(value) {
     if (!value)
         return null;
@@ -56,16 +46,13 @@ export function parsePreviewUrls(summary) {
         branchPreviewUrl: isPreviewUrl(link("Branch Preview URL")),
     };
 }
-async function readChecks(repo, sha, cwd) {
-    const raw = await gh(["api", `repos/${repo}/commits/${sha}/check-runs`, "--jq", ".check_runs"], cwd);
-    let parsed = [];
-    try {
-        parsed = JSON.parse(raw);
-    }
-    catch {
-        parsed = [];
-    }
-    return summarizeCheckRuns(parsed);
+async function readChecks(repo, sha, cfg) {
+    const data = await githubJson("GET", `/repos/${repo}/commits/${sha}/check-runs?per_page=100`, {
+        action: `读取 ${sha.slice(0, 12)} 的检查状态`,
+        errorCode: "checks-unreadable",
+        tokenConfig: cfg,
+    });
+    return summarizeCheckRuns(data.data?.check_runs);
 }
 function summarizeCheckRuns(runs) {
     const checks = [];
@@ -106,6 +93,24 @@ async function viewPrThroughBroker(cfg, repo, number) {
         reviewIdentity: data.review_identity,
     };
 }
+async function viewPrDirect(cfg, repo, number) {
+    const result = await githubJson("GET", `/repos/${repo}/pulls/${number}`, {
+        action: `读取 PR #${number}`,
+        errorCode: "pr-not-found",
+        tokenConfig: cfg,
+    });
+    const pr = result.data ?? {};
+    return {
+        number: typeof pr.number === "number" ? pr.number : number,
+        state: pullState(pr),
+        isDraft: pr.draft === true,
+        mergeStateStatus: pullMergeState(pr),
+        headRefOid: typeof pr.head?.sha === "string" ? pr.head.sha : "",
+        headRefName: typeof pr.head?.ref === "string" ? pr.head.ref : "",
+        url: typeof pr.html_url === "string" ? pr.html_url : "",
+        merged: Boolean(pr.merged_at),
+    };
+}
 /**
  * Read a PR's preview links and check states.
  *
@@ -129,7 +134,7 @@ export async function prPreview(input, cfg) {
     try {
         view = useBroker
             ? await viewPrThroughBroker(cfg, repo, number)
-            : JSON.parse(await gh(["pr", "view", String(number), "--repo", repo, "--json", "number,state,isDraft,mergeStateStatus,headRefOid,headRefName,url"], cfg.workingDir));
+            : await viewPrDirect(cfg, repo, number);
     }
     catch (err) {
         if (err instanceof GithubRefusedError)
@@ -139,7 +144,7 @@ export async function prPreview(input, cfg) {
     const startedAt = Date.now();
     const snapshotOf = () => useBroker
         ? readChecksThroughBroker(cfg, repo, number)
-        : readChecks(repo, view.headRefOid, cfg.workingDir);
+        : readChecks(repo, view.headRefOid, cfg);
     let snapshot = await snapshotOf();
     while (!snapshot.branchPreviewUrl && !snapshot.previewUrl && Date.now() - startedAt < waitSeconds * 1000) {
         await sleep(Math.min(POLL_INTERVAL_MS, Math.max(0, waitSeconds * 1000 - (Date.now() - startedAt))));

@@ -21,7 +21,10 @@ A **run id** is created when the gate is about to decide a call to an
    session's selected `owner/name`. The MCP server validates the shape, resolves
    that repository's config, and appends ` [runId]` to error results and stderr
    lines, which is what makes a failing tool call traceable to the decision that
-   allowed it and to the workspace it touched.
+   allowed it and to the workspace it touched. This does not depend on which
+   GitHub path a PR tool uses: refusals from the broker proxy and from the
+   standalone REST fallback are both `GithubRefusedError` results and carry the
+   same `[runId]` suffix.
 3. **Into the local audit log** — the gate emits one `gate_decision` event per
    decision (`allow`, `deny` or `ask`), including the id, the public tool name and
    a short reason. Since the O1.2 change, a denial reason starts with its stable

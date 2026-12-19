@@ -18,6 +18,8 @@
 > 2026-11-13 补记：插件客户端现在只有飞书凭据，不再注册 GitHub 用户登录，
 > 也不创建 GitHub session 或 `LOGIN_PENDING`；broker 的 `/session/*` 只是
 > 人工/legacy 入口。下面的 GitHub 往返图仅用于理解历史路径。
+> 2026-12-19 补记：PR 工具不再调用 `gh` CLI；有 broker 凭据时走 broker，否则走
+> GitHub REST API（需要 installation token）。状态机本身不因这两种传输路径变化。
 > 2026-11-12 补记：状态投影（`mmw_tools_status` / 面板）必须先 mint 当前仓库令牌
 > 再读视图；installation token 缓存命中时也要重写 `write-auth`，否则重新登录后
 > 的写操作会继续沿用旧身份的凭据。

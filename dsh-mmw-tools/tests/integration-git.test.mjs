@@ -750,7 +750,7 @@ console.log("\n--- repo_pull ---");
 }
 
 /* ============================================================== */
-/*  pr_create — guards only; no push, no gh, no network            */
+/*  pr_create — guards only; no push, no network                   */
 /* ============================================================== */
 
 console.log("\n--- pr_create: guards fire before any push ---");
@@ -803,7 +803,7 @@ console.log("\n--- pr_create: guards fire before any push ---");
     "oversized body refused"
   );
 
-  ok("every pr_create refusal happened before any git push or gh call");
+  ok("every pr_create refusal happened before any git push or GitHub call");
 
   rmSync(fx.tmp, { recursive: true, force: true });
 }

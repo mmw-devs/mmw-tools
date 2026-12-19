@@ -2,8 +2,8 @@
  * Broker read client for the MCP child.
  *
  * When the host has a Feishu credential, clone/pull/base-SHA/PR list and
- * preview no longer touch github.com or the `gh` CLI. The broker performs
- * them with its GitHub App identity and returns data or a git bundle.
+ * preview do not touch github.com directly from the client. The broker
+ * performs them with its GitHub App identity and returns data or a git bundle.
  */
 import { createWriteStream } from "node:fs";
 import { Readable } from "node:stream";
