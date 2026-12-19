@@ -1,15 +1,18 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
 import { GithubRefusedError } from "../guard.js";
 import { brokerWrite, brokerWriteEnabled } from "../broker-write.js";
+import {
+  describeGitHubError,
+  githubJson,
+  githubRequest,
+  pullMergeState,
+  pullState,
+  type GitHubPull,
+} from "../github-rest.js";
 import {
   evaluateMergeContract,
   extractCommands,
   type OpsContract,
 } from "./contract-gate.js";
-
-const execFileAsync = promisify(execFile);
 
 export type MergeMethod = "merge" | "squash" | "rebase";
 
@@ -36,21 +39,14 @@ interface PrView {
   isDraft: boolean;
   state: string;
   headRefName: string;
+  headSha: string;
+  nodeId: string;
   mergeStateStatus?: string;
 }
 
-async function gh(args: string[], cwd: string, token?: string | null): Promise<string> {
-  const { stdout } = await execFileAsync("gh", args, {
-    cwd,
-    env: token ? { ...process.env, GH_TOKEN: token } : { ...process.env },
-    maxBuffer: 8 * 1024 * 1024,
-  });
-  return stdout;
-}
-
-interface PrCommits {
-  headRefOid?: string;
-  commits?: Array<{ messageHeadline?: string; messageBody?: string }>;
+interface CommitRow {
+  sha?: string;
+  commit?: { message?: string };
 }
 
 /**
@@ -66,29 +62,26 @@ async function readContract(
   ref: string,
   cfg: PrMergeConfig
 ): Promise<OpsContract | null> {
+  const response = await githubRequest(
+    "GET",
+    `/repos/${repo}/contents/contract/operations.json?ref=${encodeURIComponent(ref)}`,
+    {
+      action: `读取 ${repo} 的 contract/operations.json`,
+      errorCode: "contract-unreadable",
+      accept: "application/vnd.github.raw",
+      allowNotFound: true,
+      tokenConfig: cfg,
+    }
+  );
+  if (response.status === 404) return null;
   try {
-    const raw = await gh(
-      [
-        "api",
-        "--method",
-        "GET",
-        "-H",
-        "Accept: application/vnd.github.raw",
-        `repos/${repo}/contents/contract/operations.json`,
-        "-f",
-        `ref=${ref}`,
-      ],
-      cfg.workingDir,
-      cfg.githubToken ?? ""
-    );
-    return JSON.parse(raw) as OpsContract;
-  } catch (err) {
-    const e = err as NodeJS.ErrnoException & { stderr?: string };
-    const text = `${e.stderr ?? ""} ${e.message ?? ""}`;
-    if (/\b404\b|not found/i.test(text)) return null;
+    return JSON.parse(response.text) as OpsContract;
+  } catch {
     throw new GithubRefusedError(
       "contract-unreadable",
-      `无法读取 ${repo} 的 contract/operations.json，拒绝合并：${text.trim().slice(0, 300)}`
+      `无法解析 ${repo} 的 contract/operations.json，拒绝合并：${response.text
+        .trim()
+        .slice(0, 300)}`
     );
   }
 }
@@ -105,23 +98,31 @@ async function assertAgentMayMerge(
   repo: string,
   number: number
 ): Promise<void> {
-  let payload: PrCommits;
+  let headSha = "";
+  let messages: string[] = [];
   try {
-    payload = JSON.parse(
-      await gh(
-        [
-          "pr",
-          "view",
-          String(number),
-          "--repo",
-          repo,
-          "--json",
-          "headRefOid,commits",
-        ],
-        cfg.workingDir,
-        cfg.githubToken ?? ""
-      )
-    ) as PrCommits;
+    const pr = await githubJson<GitHubPull>(
+      "GET",
+      `/repos/${repo}/pulls/${number}`,
+      {
+        action: `读取 PR #${number} 的提交信息`,
+        errorCode: "pr-commits-unreadable",
+        tokenConfig: cfg,
+      }
+    );
+    headSha = typeof pr.data?.head?.sha === "string" ? pr.data.head.sha : "";
+    const commits = await githubJson<CommitRow[]>(
+      "GET",
+      `/repos/${repo}/pulls/${number}/commits?per_page=100`,
+      {
+        action: `读取 PR #${number} 的提交信息`,
+        errorCode: "pr-commits-unreadable",
+        tokenConfig: cfg,
+      }
+    );
+    messages = (commits.data ?? []).map((row) =>
+      typeof row.commit?.message === "string" ? row.commit.message : ""
+    );
   } catch (err) {
     throw new GithubRefusedError(
       "pr-commits-unreadable",
@@ -131,12 +132,10 @@ async function assertAgentMayMerge(
     );
   }
 
-  const contract = await readContract(repo, payload.headRefOid ?? "", cfg);
+  const contract = await readContract(repo, headSha, cfg);
   if (contract === null) return;
 
-  const commands = (payload.commits ?? []).flatMap((commit) =>
-    extractCommands(`${commit.messageHeadline ?? ""}\n${commit.messageBody ?? ""}`)
-  );
+  const commands = messages.flatMap((message) => extractCommands(message));
   const verdict = evaluateMergeContract(contract, commands);
   if (!verdict.allowed) {
     throw new GithubRefusedError(
@@ -156,8 +155,9 @@ async function assertAgentMayMerge(
  *
  * This half enforces only what GitHub cannot:
  *   - the PR belongs to this plugin's content/* branches,
- *   - the operations contract at the PR head has not marked any declared
- *     op-log `command` as `agentMerge: false` (see `contract-gate.ts`), and
+ *   - in the standalone fallback, the operations contract at the PR head has
+ *     not marked any declared op-log `command` as `agentMerge: false` (see
+ *     `contract-gate.ts`; the broker does the same check in broker mode), and
  *   - it is not still a draft (a draft is marked ready first: the human has
  *     already approved the merge, and sending them to the web UI to click
  *     "Ready for review" adds a step without adding a decision).
@@ -188,11 +188,6 @@ export async function prMerge(
   if (!["merge", "squash", "rebase"].includes(method)) {
     throw new GithubRefusedError("bad-merge-method", `不支持的 merge_method: ${String(method)}`);
   }
-
-  // ---------- Repository contract gate ----------
-  // Runs before both merge paths (broker and local gh) so an L3 PR never
-  // reaches the broker's five-minute approval prompt in the first place.
-  await assertAgentMayMerge(cfg, repo, number);
 
   // ---------- Broker proxy ----------
   // The host already asked the human; the broker additionally pins the
@@ -249,13 +244,33 @@ export async function prMerge(
     };
   }
 
-  const readView = async (): Promise<PrView> =>
-    JSON.parse(
-      await gh(
-        ["pr", "view", String(number), "--repo", repo, "--json", "number,isDraft,state,headRefName,mergeStateStatus"],
-        cfg.workingDir
-      )
-    ) as PrView;
+  // ---------- Direct GitHub REST fallback ----------
+  // The broker performs the operations-contract check before approval and
+  // again before merge, using the base branch contract. Only the standalone
+  // fallback needs the in-MCP check at the PR head.
+  await assertAgentMayMerge(cfg, repo, number);
+
+  const readView = async (): Promise<PrView> => {
+    const result = await githubJson<GitHubPull>(
+      "GET",
+      `/repos/${repo}/pulls/${number}`,
+      {
+        action: `读取 PR #${number}`,
+        errorCode: "pr-not-found",
+        tokenConfig: cfg,
+      }
+    );
+    const pr = result.data ?? {};
+    return {
+      number: typeof pr.number === "number" ? pr.number : number,
+      isDraft: pr.draft === true,
+      state: pullState(pr),
+      headRefName: typeof pr.head?.ref === "string" ? pr.head.ref : "",
+      headSha: typeof pr.head?.sha === "string" ? pr.head.sha : "",
+      nodeId: typeof pr.node_id === "string" ? pr.node_id : "",
+      mergeStateStatus: pullMergeState(pr),
+    };
+  };
 
   let view: PrView;
   try {
@@ -272,8 +287,24 @@ export async function prMerge(
   }
   if (view.isDraft) {
     // See the note above: consent is the host prompt, and a draft is only a
-    // review-state flag on the same PR.
-    await gh(["pr", "ready", String(number), "--repo", repo], cfg.workingDir);
+    // review-state flag on the same PR. REST has no "ready" field; the
+    // GraphQL mutation is the only way to flip it.
+    if (!view.nodeId) {
+      throw new GithubRefusedError(
+        "pr-ready-failed",
+        `PR #${number} 缺少 node_id，无法把草稿标记为可评审`
+      );
+    }
+    await githubRequest("POST", "/graphql", {
+      action: `把草稿 PR #${number} 标记为可评审`,
+      errorCode: "pr-ready-failed",
+      tokenConfig: cfg,
+      body: {
+        query:
+          "mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } } }",
+        variables: { id: view.nodeId },
+      },
+    });
     view = await readView();
   }
   if (!view.headRefName.startsWith(cfg.branchPrefix)) {
@@ -300,11 +331,29 @@ export async function prMerge(
     );
   }
 
-  const methodArgs = ["pr", "merge", String(number), "--repo", repo, `--${method}`];
+  const mergeBody: Record<string, unknown> = {
+    merge_method: method,
+    sha: view.headSha,
+  };
   if (typeof input.commit_title === "string" && input.commit_title.trim() !== "") {
-    methodArgs.push("--subject", input.commit_title.trim());
+    mergeBody.commit_title = input.commit_title.trim();
   }
-  await gh(methodArgs, cfg.workingDir);
-
+  const merged = await githubRequest(
+    "PUT",
+    `/repos/${repo}/pulls/${number}/merge`,
+    {
+      action: `合并 PR #${number}`,
+      errorCode: "merge-failed",
+      allowErrorStatuses: [405, 409],
+      tokenConfig: cfg,
+      body: mergeBody,
+    }
+  );
+  if (!merged.ok) {
+    throw new GithubRefusedError(
+      "not-mergeable",
+      `GitHub 拒绝合并 PR #${number}（HTTP ${merged.status}）：${describeGitHubError(merged.text)}`
+    );
+  }
   return { number, merged: true, method, branch: view.headRefName };
 }

@@ -1,11 +1,12 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
 import { GithubRefusedError } from "../guard.js";
 import { brokerRead, brokerReadEnabled } from "../broker-read.js";
+import {
+  githubJson,
+  pullMergeState,
+  pullState,
+  type GitHubPull,
+} from "../github-rest.js";
 import { derivePrStatus, type PrStatus, type ReviewIdentity, type ReviewState } from "./review-types.js";
-
-const execFileAsync = promisify(execFile);
 
 export interface PrPreviewInput {
   pr_number: number;
@@ -21,6 +22,8 @@ export interface PrPreviewConfig {
   workingDir: string;
   repoOwner: string;
   repoName: string;
+  /** Installation token used when the broker read proxy is not configured. */
+  githubToken?: string | null;
   brokerUrl?: string;
   writeAuthFile?: string;
 }
@@ -62,15 +65,6 @@ const MAX_WAIT_SECONDS = 120;
 const POLL_INTERVAL_MS = 3_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function gh(args: string[], cwd: string): Promise<string> {
-  const { stdout } = await execFileAsync("gh", args, {
-    cwd,
-    env: { ...process.env },
-    maxBuffer: 8 * 1024 * 1024,
-  });
-  return stdout;
-}
 
 function isPreviewUrl(value: string | null): string | null {
   if (!value) return null;
@@ -121,20 +115,18 @@ interface CheckRunsResponse {
 async function readChecks(
   repo: string,
   sha: string,
-  cwd: string
+  cfg: PrPreviewConfig
 ): Promise<{ checks: CheckSummary[]; previewUrl: string | null; branchPreviewUrl: string | null }> {
-  const raw = await gh(
-    ["api", `repos/${repo}/commits/${sha}/check-runs`, "--jq", ".check_runs"],
-    cwd
+  const data = await githubJson<CheckRunsResponse>(
+    "GET",
+    `/repos/${repo}/commits/${sha}/check-runs?per_page=100`,
+    {
+      action: `读取 ${sha.slice(0, 12)} 的检查状态`,
+      errorCode: "checks-unreadable",
+      tokenConfig: cfg,
+    }
   );
-  let parsed: CheckRunsResponse["check_runs"] = [];
-  try {
-    parsed = JSON.parse(raw) as CheckRunsResponse["check_runs"];
-  } catch {
-    parsed = [];
-  }
-
-  return summarizeCheckRuns(parsed);
+  return summarizeCheckRuns(data.data?.check_runs);
 }
 
 function summarizeCheckRuns(
@@ -216,6 +208,33 @@ interface PrView {
   reviewIdentity?: ReviewIdentity;
 }
 
+async function viewPrDirect(
+  cfg: PrPreviewConfig,
+  repo: string,
+  number: number
+): Promise<PrView> {
+  const result = await githubJson<GitHubPull>(
+    "GET",
+    `/repos/${repo}/pulls/${number}`,
+    {
+      action: `读取 PR #${number}`,
+      errorCode: "pr-not-found",
+      tokenConfig: cfg,
+    }
+  );
+  const pr = result.data ?? {};
+  return {
+    number: typeof pr.number === "number" ? pr.number : number,
+    state: pullState(pr),
+    isDraft: pr.draft === true,
+    mergeStateStatus: pullMergeState(pr),
+    headRefOid: typeof pr.head?.sha === "string" ? pr.head.sha : "",
+    headRefName: typeof pr.head?.ref === "string" ? pr.head.ref : "",
+    url: typeof pr.html_url === "string" ? pr.html_url : "",
+    merged: Boolean(pr.merged_at),
+  };
+}
+
 /**
  * Read a PR's preview links and check states.
  *
@@ -245,12 +264,7 @@ export async function prPreview(
   try {
     view = useBroker
       ? await viewPrThroughBroker(cfg, repo, number)
-      : (JSON.parse(
-          await gh(
-            ["pr", "view", String(number), "--repo", repo, "--json", "number,state,isDraft,mergeStateStatus,headRefOid,headRefName,url"],
-            cfg.workingDir
-          )
-        ) as PrView);
+      : await viewPrDirect(cfg, repo, number);
   } catch (err) {
     if (err instanceof GithubRefusedError) throw err;
     throw new GithubRefusedError(
@@ -263,7 +277,7 @@ export async function prPreview(
   const snapshotOf = () =>
     useBroker
       ? readChecksThroughBroker(cfg, repo, number)
-      : readChecks(repo, view.headRefOid, cfg.workingDir);
+      : readChecks(repo, view.headRefOid, cfg);
   let snapshot = await snapshotOf();
   while (!snapshot.branchPreviewUrl && !snapshot.previewUrl && Date.now() - startedAt < waitSeconds * 1000) {
     await sleep(Math.min(POLL_INTERVAL_MS, Math.max(0, waitSeconds * 1000 - (Date.now() - startedAt))));

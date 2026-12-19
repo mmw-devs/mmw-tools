@@ -116,7 +116,7 @@ DSH agent
   → MCP transport（stdio，独立子进程；`_meta.mmwRepo` 选工作副本与仓库配置；
       结果收敛为 `{content: ContentBlock[]}`，工具错误抛出而不是塞进 `isError`）
   → MCP bridge（结果收敛为 `{ content: ContentBlock[] }`；严格输出 schema 拒绝额外顶层字段）
-  → race-ops tool（读走本地 git；写请求转发到 broker）
+  → race-ops tool（读走本地 git；写请求转发到 broker；PR 工具不调用 `gh` CLI，standalone 回退用 GitHub REST API）
   → GitHub broker（读 token 只读；写操作逐次校验 operation 与 base 分支契约；
      插件只发飞书 token；legacy GitHub session 仅人工 break-glass；
      按 operation 使用内存中的 write token；close 另查分支归属）

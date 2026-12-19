@@ -166,8 +166,8 @@ PR 已合并；它没有 base 分支之外的提交；没有 open PR 把它当 h
 脚本默认 dry run，除非传 `--apply`；未知或不可读的信号会保留分支。
 
 ```sh
-GITHUB_TOKEN="$(gh auth token)" node scripts/prune-merged-branches.mjs
-GITHUB_TOKEN="$(gh auth token)" node scripts/prune-merged-branches.mjs --apply
+GITHUB_TOKEN="<有仓库权限的 GitHub token>" node scripts/prune-merged-branches.mjs
+GITHUB_TOKEN="<有仓库权限的 GitHub token>" node scripts/prune-merged-branches.mjs --apply
 node --test scripts/prune-merged-branches.test.mjs
 ```
 

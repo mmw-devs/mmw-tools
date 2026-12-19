@@ -44,9 +44,9 @@ agent 对运维仓库的修改通常以两种方式失败：改了不该改的�
 | Node | `^22.19.0 \|\| >= 24.0.0`（DSH 桌面版自带一个） |
 | `git` | 在 `PATH` 中——安装和插件自己的 clone 都需要 |
 | `npm` | 默认 pre-flight / bootstrap 命令是 `npm run validate` / `npm ci`。macOS 和 Linux 上由 `execFile` 直接执行（POSIX 的 shebang 可执行）；Windows 上通过 shell 执行，因为那里的 `npm` 是 `npm.cmd` |
-| `gh` | 仅在没有 broker 读/写凭据的本地回退路径中使用。正常飞书路径不需要 `gh` |
+| `gh` | **不需要。** 本插件不调用 `gh` CLI；没有 broker 读/写凭据时的本地回退直接访问 GitHub REST API |
 | GitHub 账号 | **不需要。** broker 用自己的 App installation 认证到 GitHub。用户只需要一个飞书身份，其角色覆盖要用的 operation：编辑工作用 `repo_read` / `repo_edit` / `pr_create` / `pr_review` / `pr_close`，合并用 `pr_merge` |
-| 网络 | 运行时只需访问 `https://race-ops-broker.mmw-team.icu` 和 `https://mmw-tools.mmw-team.icu`。`repo_clone` / `repo_pull` / base SHA / `pr_list` / `pr_preview` 都由 broker 代做，客户端不需要 `github.com` 或 `api.github.com`；只有浏览器里的飞书登录仍会跳转 GitHub |
+| 网络 | 运行时只需访问 `https://race-ops-broker.mmw-team.icu` 和 `https://mmw-tools.mmw-team.icu`。`repo_clone` / `repo_pull` / base SHA / `pr_list` / `pr_preview` 都由 broker 代做，客户端不需要 `github.com` 或 `api.github.com`；只有浏览器里的飞书登录仍会跳转 GitHub。无 broker 凭据的本地回退会直接访问 `api.github.com`（`git push` 仍访问 `github.com`） |
 
 操作者机器上不需要 OAuth App、client id 或 client secret：认证走 broker（见 `docs/AUTH-BROKER.md`），登录 token 在 broker 那里换成短期 installation token。
 
@@ -328,13 +328,13 @@ plugin token 进入最后一天后会自动轮换：一个六小时一次的 wat
 | `repo_edit` | 校验 → 原子应用编辑 → preflight → commit。有 broker 写凭据时，commit 由 broker 创建（不 push） |
 | `pr_create` | 开 PR（默认 draft；传 `draft: false` 直接 ready）。有 broker 写凭据时，由 broker push 并创建 |
 | `pr_close` | 关闭 PR，不合并。分支作者可以关自己的 PR；`operator` / `admin` 可以关任何 PR。宿主先询问；已关闭或已合并返回 `already: true` |
-| `pr_preview` | 有 broker 读凭据时，从 broker 取 PR 与 check 数据并解析托管预览 URL；否则用 `gh`。只读，可选等待部署 |
-| `pr_list` | 有 broker 读凭据时从 broker 列出 PR，否则用 `gh`；标题和正文脱敏 |
+| `pr_preview` | 有 broker 读凭据时，从 broker 取 PR 与 check 数据并解析托管预览 URL；否则直接调用 GitHub REST API。只读，可选等待部署 |
+| `pr_list` | 有 broker 读凭据时从 broker 列出 PR，否则直接调用 GitHub REST API；标题和正文脱敏 |
 | `pr_merge` | 必要时把 draft 标为 ready，然后合并。有 broker 写凭据时，先取绑定 head SHA 的一次性 approval，再合并；broker 拒绝 `agentMerge: false` 的级别和修改契约的 PR；宿主仍然会询问 |
 
 当 `MMW_BROKER_URL` 存在且 write-auth 文件可读时，四个写工具调用 broker 的
 `/v1/write/*`，五个读路径（`repo_clone`、`repo_pull`、base SHA、`pr_list`、
-`pr_preview`）调用 `/v1/read/*`；否则保留本地 git/`gh` 行为，供独立使用。
+`pr_preview`）调用 `/v1/read/*`；否则走本地 git 与 GitHub REST API，供独立使用（不调用 `gh` CLI）。
 读路径也使用同一个飞书 plugin token，因此不需要额外的 GitHub 凭据。
 
 ## 安全模型

@@ -1,5 +1,8 @@
 # Increment 3 — Real MCP Tools (v0.4.0) — Implementation Record
 
+> **2026-12-19 更正**：本文是当时的实现记录，其中对 `gh` CLI 的描述已不是当前事实。
+> 当前版本的所有工具都不调用 `gh` CLI：PR 读写走 broker 或 GitHub REST API。
+
 > **v0.4.0 ships 8 MCP tools** (one beyond the original 7-tool plan):
 > `repo_status` / `repo_clone` / `repo_pull` / `repo_read` / `repo_search`
 > / `repo_edit` / `pr_create` / `pr_list`.

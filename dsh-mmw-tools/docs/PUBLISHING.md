@@ -140,7 +140,7 @@ Keep `"private": true` between releases. It is the cheapest guard against publis
 
 The list is a curated README; an entry is a single markdown line plus a `dsh-plugin` GitHub topic on the repository.
 
-1. Add the repository topic: `gh repo edit mmw-devs/mmw-tools --add-topic dsh-plugin`
+1. Add the repository topic `dsh-plugin` on the GitHub repository page (Settings → Topics), or through the GitHub REST API.
 2. Open a PR against [`awesome-dsh-plugin/awesome-dsh-plugin`](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) adding one line under the matching category — **Identity & Communication** for the repository-operation plugins, or **GitOps & Code Review** if you consider it a code-review tool. The line format is:
 
    ```markdown

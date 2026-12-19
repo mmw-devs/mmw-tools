@@ -23,6 +23,11 @@ import {
   runPreflight,
 } from "../guard.js";
 import { brokerWrite, brokerWriteEnabled } from "../broker-write.js";
+import {
+  describeGitHubError,
+  githubJson,
+  type GitHubPull,
+} from "../github-rest.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -123,48 +128,31 @@ export async function prCreate(
   }
 
   // ---------- Push ----------
-  const remote = cfg.remoteName ?? "origin";
   await assertRepoGates(cfg);
   await pushBranch(cfg.workingDir, cfg, head);
 
-  // ---------- Create PR via gh CLI ----------
-  // We use gh CLI (not Octokit) here because gh has built-in
-  // --fill/--editor-free semantics and is already authenticated. The
-  // gh binary is required — refuse if missing.
-  const args = [
-    "pr", "create",
-    "--head", head,
-    "--base", base,
-    "--title", input.title,
-    "--body", input.body,
-  ];
-  if (draft) args.push("--draft");
-
-  let stdout = "";
-  try {
-    const result = await execFileAsync("gh", args, {
-      cwd: cfg.workingDir,
-      timeout: 60_000,
-      maxBuffer: 1024 * 1024,
-      env: {
-        ...process.env,
-        GH_TOKEN: cfg.githubToken ?? "",
-      },
-    });
-    stdout = result.stdout;
-  } catch (err) {
-    const e = err as NodeJS.ErrnoException & {
-      stdout?: string;
-      stderr?: string;
-    };
-    const stderr = e.stderr ?? e.message ?? String(err);
-    if (stderr.includes("No commits between")) {
+  // ---------- Create PR via GitHub REST ----------
+  const repo = `${cfg.repoOwner}/${cfg.repoName}`;
+  const created = await githubJson<GitHubPull>(
+    "POST",
+    `/repos/${repo}/pulls`,
+    {
+      action: `为 ${head} 创建 PR`,
+      errorCode: "pr-create-failed",
+      allowErrorStatuses: [422],
+      tokenConfig: cfg,
+      body: { head, base, title: input.title, body: input.body, draft },
+    }
+  );
+  if (!created.ok) {
+    const message = describeGitHubError(created.text);
+    if (/no commits between/i.test(message)) {
       throw new GithubRefusedError(
         "pr-no-commits",
         `branch ${head} has no commits ahead of ${base}; push it first or commit something`
       );
     }
-    if (stderr.includes("already exists")) {
+    if (/already exists/i.test(message)) {
       throw new GithubRefusedError(
         "pr-already-exists",
         `a PR for ${head} → ${base} already exists`
@@ -172,42 +160,31 @@ export async function prCreate(
     }
     throw new GithubRefusedError(
       "pr-create-failed",
-      `gh pr create failed: ${stderr}`
+      `创建 PR 失败（HTTP ${created.status}）：${message}`
     );
   }
 
-  // ---------- Parse output ----------
-  // gh prints the URL on its own line.
-  const urlLine = stdout.split("\n").map((l) => l.trim()).find((l) => l.startsWith("https://"));
-  if (!urlLine) {
+  const url = typeof created.data?.html_url === "string" ? created.data.html_url : "";
+  if (!url) {
     throw new GithubRefusedError(
       "pr-url-missing",
-      `gh pr create succeeded but returned no URL; full output: ${stdout}`
+      "GitHub 创建了 PR 但没有返回 html_url"
     );
   }
-  if (!PR_URL_RE.test(urlLine)) {
+  if (!PR_URL_RE.test(url)) {
     throw new GithubRefusedError(
       "pr-url-malformed",
-      `gh pr create returned unexpected URL: ${urlLine}`
+      `GitHub 返回了意外的 PR URL: ${url}`
     );
   }
-  const numberMatch = urlLine.match(/\/pull\/(\d+)$/);
-  const number = numberMatch ? Number(numberMatch[1]) : 0;
+  const number =
+    typeof created.data?.number === "number"
+      ? created.data.number
+      : Number(url.match(/\/pull\/(\d+)$/)?.[1] ?? 0);
+  const headSha =
+    typeof created.data?.head?.sha === "string" ? created.data.head.sha : "";
 
-  // ---------- Get head SHA ----------
-  let headSha = "";
-  try {
-    const r = await execFileAsync(
-      "git",
-      ["rev-parse", `origin/${head}`],
-      { cwd: cfg.workingDir }
-    );
-    headSha = r.stdout.trim();
-  } catch {
-    // Non-blocking — the PR is created regardless.
-  }
-
-  return { number, url: urlLine, head_sha: headSha };
+  return { number, url, head_sha: headSha };
 }
 
 /**

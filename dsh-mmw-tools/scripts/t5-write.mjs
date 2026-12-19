@@ -155,5 +155,5 @@ check(/^https:\/\/github\.com\/.+\/pull\/\d+$/.test(pr.url ?? ""), "URL matches 
 console.log(`\n${pass} pass, ${fail} fail`);
 console.log(`\nPR: ${pr.url}`);
 console.log(`branch: ${branch}`);
-console.log("NEXT: verify with gh, then close and delete the branch.");
+console.log("NEXT: verify the PR on GitHub, then close it and delete the branch.");
 process.exit(fail > 0 ? 1 : 0);

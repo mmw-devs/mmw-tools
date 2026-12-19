@@ -1,23 +1,14 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { GithubRefusedError } from "../guard.js";
 import { brokerWrite, brokerWriteEnabled } from "../broker-write.js";
-const execFileAsync = promisify(execFile);
-async function gh(args, cwd) {
-    const { stdout } = await execFileAsync("gh", args, {
-        cwd,
-        env: { ...process.env },
-        maxBuffer: 8 * 1024 * 1024,
-    });
-    return stdout;
-}
+import { githubJson, githubRequest, pullState } from "../github-rest.js";
 /**
  * Close a PR without merging it.
  *
  * The broker path is the normal one: it checks the `pr_close` operation
  * against the Feishu route table, refuses PRs outside `content/*`, and is
- * idempotent for an already closed/merged PR. The local `gh` path is the
- * standalone fallback used before the broker write proxy exists.
+ * idempotent for an already closed/merged PR. The standalone fallback uses
+ * the GitHub REST API directly with the installation token; it never shells
+ * out to the `gh` CLI.
  *
  * The host asks for confirmation before this tool runs (`tools/pre-execute`),
  * because closing is a state change people should make deliberately.
@@ -39,24 +30,37 @@ export async function prClose(input, cfg) {
             already: Boolean(result.already),
         };
     }
+    const repo = `${cfg.repoOwner}/${cfg.repoName}`;
     let view;
     try {
-        view = JSON.parse(await gh(["pr", "view", String(number), "--json", "number,state,headRefName"], cfg.workingDir));
+        const result = await githubJson("GET", `/repos/${repo}/pulls/${number}`, {
+            action: `读取 PR #${number}`,
+            errorCode: "pr-view-failed",
+            tokenConfig: cfg,
+        });
+        const pr = result.data ?? {};
+        view = {
+            number: typeof pr.number === "number" ? pr.number : number,
+            state: pullState(pr),
+            headRefName: typeof pr.head?.ref === "string" ? pr.head.ref : "",
+        };
     }
     catch (err) {
+        if (err instanceof GithubRefusedError)
+            throw err;
         throw new GithubRefusedError("pr-view-failed", `无法读取 PR #${number}: ${err instanceof Error ? err.message : String(err)}`);
     }
     if (view.state !== "OPEN") {
         return { number, closed: true, already: true };
     }
-    if (!String(view.headRefName).startsWith(cfg.branchPrefix)) {
+    if (!view.headRefName.startsWith(cfg.branchPrefix)) {
         throw new GithubRefusedError("branch-prefix", `PR #${number} 的头分支不是 ${cfg.branchPrefix}*，拒绝关闭`);
     }
-    try {
-        await gh(["pr", "close", String(number)], cfg.workingDir);
-    }
-    catch (err) {
-        throw new GithubRefusedError("pr-close-failed", `关闭 PR #${number} 失败: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    await githubRequest("PATCH", `/repos/${repo}/pulls/${number}`, {
+        action: `关闭 PR #${number}`,
+        errorCode: "pr-close-failed",
+        body: { state: "closed" },
+        tokenConfig: cfg,
+    });
     return { number, closed: true, already: false };
 }

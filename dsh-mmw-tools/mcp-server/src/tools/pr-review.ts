@@ -33,7 +33,7 @@ export interface PrReviewResult {
 /**
  * Record a human review verdict through the broker.
  *
- * There is deliberately no local `gh` fallback: the broker verifies the
+ * There is deliberately no local fallback: the broker verifies the
  * reviewer's Feishu identity and writes the bot-authored review + comment
  * pair that the repository's review gate checks. Without it the review
  * would have no identity to bind to.

@@ -6,7 +6,7 @@
  * role allows. The broker verifies it, mints the GitHub App installation
  * token, and returns only a read-only repository token. There is deliberately
  * no user-facing GitHub login: the bot identity is the broker's App, and a
- * human break-glass uses `gh` outside this plugin.
+ * human break-glass uses the broker's session endpoints outside this plugin.
  *
  * The MCP child needs a real read-only GitHub credential for clone/read. It
  * reads `accessToken` from `GHOST_TOKEN_FILE` on every call, so this class

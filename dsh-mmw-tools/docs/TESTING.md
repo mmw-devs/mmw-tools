@@ -90,7 +90,7 @@ directly. It covers, among other things:
 - `repo_search` glob handling, which pins a v0.4.0 argument-order bug.
 
 `pr_create` is only exercised up to its guards: the suite never pushes and never
-calls `gh`, so it needs no network and no credentials.
+calls the GitHub API, so it needs no network and no credentials.
 
 ### Real GitHub
 
@@ -100,8 +100,8 @@ the Feishu browser round trip, and then the agent opens a draft PR. There is no
 GitHub user login in this path. The manual procedure is in
 [`PUBLISHING.md`](PUBLISHING.md) under "After release" — install into a clean
 profile, run `mmw_tools_status`, then one `mmw_tools_run`, and confirm a draft PR
-appears. For a manual GitHub-side intervention, use `gh`; it is not part of the
-plugin.
+appears. For a manual GitHub-side intervention, use the GitHub web UI or REST
+API; the plugin itself never invokes `gh` CLI.
 
 ## Why two suites self-skip
 
