@@ -66,6 +66,7 @@ then run `node --test packages/core/tests/*.test.mjs`.
 | `packages/core/tests/catalog.test.mjs` | generated contract catalog matches `contracts/tools.json`, including `requiresConfirmation` |
 | `packages/core/tests/data-dir.test.mjs` | `MMW_TOOLS_DATA_DIR` resolution and path overrides |
 | `packages/core/tests/broker-write-required.test.mjs` | `MMW_REQUIRE_BROKER_WRITES` fail-closed write guard |
+| `packages/core/tests/broker-server-confirm.test.mjs` | `computeConfirmParamsHash` parity with `mmw-tools-broker`, `BrokerServerConfirmPort` hybrid flow, and loopback E2E against `mmw-tools-auth` + `mmw-tools-broker` with `strongConfirmMode=all` |
 | `packages/core/tests/execution-pipeline.test.mjs` | `MmwRuntime` gate ordering, Fail-Closed confirmation, Post-Confirm Recheck, and `bootstrap` repo selection |
 | `packages/core/tests/guard.test.mjs` | preflight and merge guards invoked directly |
 | `packages/core/tests/pr-preview.test.mjs` | preview URL extraction and check-state parsing |

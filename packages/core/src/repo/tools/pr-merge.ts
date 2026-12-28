@@ -28,6 +28,7 @@ export interface PrMergeConfig {
   writeAuthFile?: string;
   requireBrokerWrites?: boolean;
   githubToken?: string | null;
+  confirmationId?: string;
 }
 
 interface PrView {
@@ -177,6 +178,7 @@ export async function prMerge(
         merge_method: method,
         commit_title: input.commit_title,
         repo: cfg.repo,
+        ...(cfg.confirmationId ? { confirmation_id: cfg.confirmationId } : {}),
       },
       { timeoutMs: 120_000 }
     );

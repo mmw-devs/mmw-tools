@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
   BrokerAuth,
+  BrokerServerConfirmPort,
   CORE_VERSION,
   DEFAULT_AUTH_SERVICE_URL,
   DEFAULT_BROKER_URL,
@@ -34,13 +35,14 @@ import {
 
 import { LoopbackWebService } from "./loopback-web.js";
 import { createMmwMcpServer, type MmwMcpServerHandle } from "./mcp-server.js";
+import { openBrowser } from "./open-browser.js";
 import { CliAndWebAuthUiPort } from "./ports/auth-ui-port.js";
 import { McpElicitationConfirmPort } from "./ports/elicitation-confirm.js";
 import { LoopbackWebConfirmPort } from "./ports/loopback-confirm.js";
 import { McpWorkspacePort } from "./ports/workspace-port.js";
 
 export type AdapterKind = "codex" | "antigravity" | "generic";
-export type ConfirmMode = "auto" | "elicitation-only" | "web";
+export type ConfirmMode = "auto" | "elicitation-only" | "web" | "server";
 
 export interface StandaloneServerOptions {
   adapter?: AdapterKind;
@@ -175,7 +177,15 @@ export async function createStandaloneServer(
     : undefined;
 
   let confirmation: ConfirmationPort | undefined;
-  if (confirmMode === "elicitation-only") {
+  if (confirmMode === "server") {
+    confirmation = new BrokerServerConfirmPort({
+      authServiceUrl,
+      getToken: () => feishu.credential(),
+      onOpenUrl: opts.autoOpenBrowser === false ? undefined : (url) => openBrowser(url),
+      syncWaitMs: opts.syncWaitMs,
+      fetchImpl: opts.fetchImpl,
+    });
+  } else if (confirmMode === "elicitation-only") {
     confirmation = new McpElicitationConfirmPort({
       getServer: () => serverRef,
     });

@@ -50,7 +50,7 @@ const HELP_TEXT = `mmw-tools v${CORE_VERSION}
   mmw-tools logout  [--auth-url <url>] [--data-dir <dir>]
   mmw-tools status  [--workspace <dir>] [--auth-url <url>] [--broker-url <url>] [--data-dir <dir>] [--json]
   mmw-tools serve   [--adapter codex|antigravity|generic] [--workspace <dir>] [--data-dir <dir>]
-                    [--broker-url <url>] [--auth-url <url>] [--confirm-mode auto|elicitation-only|web] [--no-browser]
+                    [--broker-url <url>] [--auth-url <url>] [--confirm-mode auto|elicitation-only|web|server] [--no-browser]
 `;
 
 async function removeIfExists(file: string): Promise<void> {
@@ -209,9 +209,9 @@ export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number
       errOut(`不支持的 --adapter: ${adapterRaw}（可选：codex | antigravity | generic）`);
       return 1;
     }
-    const confirmModeRaw = values["confirm-mode"] ?? "auto";
-    if (!["auto", "elicitation-only", "web"].includes(confirmModeRaw)) {
-      errOut(`不支持的 --confirm-mode: ${confirmModeRaw}（可选：auto | elicitation-only | web）`);
+    const confirmModeRaw = values["confirm-mode"] ?? process.env.MMW_CONFIRM_MODE ?? "auto";
+    if (!["auto", "elicitation-only", "web", "server"].includes(confirmModeRaw)) {
+      errOut(`不支持的 --confirm-mode: ${confirmModeRaw}（可选：auto | elicitation-only | web | server）`);
       return 1;
     }
     const handle = await createStandaloneServer({

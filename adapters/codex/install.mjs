@@ -16,7 +16,7 @@ import { parseArgs } from "node:util";
 const ENTRY = fileURLToPath(import.meta.url);
 const ADAPTER_DIR = path.dirname(ENTRY);
 const NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const CONFIRM_MODES = new Set(["auto", "elicitation-only", "web"]);
+const CONFIRM_MODES = new Set(["auto", "elicitation-only", "web", "server"]);
 
 const HELP = `mmw-tools Codex 安装器
 
@@ -27,7 +27,7 @@ const HELP = `mmw-tools Codex 安装器
   --workspace <dir>         必填。要绑定的目标仓库工作区绝对路径
   --name <name>             MCP 服务名称（默认: mmw-tools）
   --data-dir <dir>          可选。独立状态目录（必须为绝对路径）
-  --confirm-mode <mode>     确认模式: auto | elicitation-only | web（默认: auto）
+  --confirm-mode <mode>     确认模式: auto | elicitation-only | web | server（默认: auto）
   --auth-url <url>          可选。覆盖 auth core 地址
   --broker-url <url>        可选。覆盖 broker 地址
   --codex <path>            可选。显式指定 codex 可执行文件或 npm .cmd shim
@@ -98,7 +98,7 @@ export function parseInstallArgs(argv) {
 
   const confirmMode = values["confirm-mode"] ?? "auto";
   if (!CONFIRM_MODES.has(confirmMode)) {
-    throw new Error(`invalid --confirm-mode "${confirmMode}" (expected auto | elicitation-only | web)`);
+    throw new Error(`invalid --confirm-mode "${confirmMode}" (expected auto | elicitation-only | web | server)`);
   }
 
   return {

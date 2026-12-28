@@ -36,7 +36,7 @@ description: 配置或排查 Codex 中的 MMW Tools 单进程 MCP 适配器、�
 
 1. 登录后先调用 `mmw_tools_status` 检查工作区模式（`managed` / `bootstrap` / `unmanaged` / `mismatch` / `unknown`），再调用 `select_repo` 绑定仓库。
 2. 仓库 allowlist、denylist、分支前缀与 preflight 均由 `packages/core` 与 broker 强制执行；写操作默认要求 broker 写边界（`MMW_REQUIRE_BROKER_WRITES`）。不要尝试放宽配置或绕过拒绝。
-3. 契约标记为需要人工确认的操作（见仓库 `contracts/REFERENCE.md`）在 Codex 中优先通过 form elicitation 确认；客户端未声明该能力时，默认模式（`auto`）降级到本机浏览器一次性确认页（`LoopbackWebConfirmPort`），也可通过 `--confirm-mode elicitation-only` 强制拒绝降级。
+3. 契约标记为需要人工确认的操作（见仓库 `contracts/REFERENCE.md`）在 Codex 中优先通过 form elicitation 确认；客户端未声明该能力时，默认模式（`auto`）降级到本机浏览器一次性确认页（`LoopbackWebConfirmPort`）。如需严格模式可传 `--confirm-mode elicitation-only`；如服务端已开启 `BROKER_REQUIRE_STRONG_CONFIRM`，可传 `--confirm-mode server`（或设 `MMW_CONFIRM_MODE=server`）走 `mmw-tools-auth` 浏览器强确认。
 4. 具体业务流程仍按目标仓库的 `AGENTS.md` 与 `race-ops-ops` skill 执行。
 
 ## 排查

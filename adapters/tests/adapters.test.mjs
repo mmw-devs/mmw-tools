@@ -84,6 +84,9 @@ test("codex install.mjs validates arguments strictly", () => {
   assert.equal(parsed.confirmMode, "elicitation-only");
   assert.equal(parsed.noBrowser, true);
   assert.equal(parsed.dryRun, true);
+
+  const serverMode = parseCodexArgs(["--workspace", "/tmp/ws", "--confirm-mode", "server"]);
+  assert.equal(serverMode.confirmMode, "server");
 });
 
 test("codex install.mjs builds registration plan preferring bundled runtime over repo dist", async () => {

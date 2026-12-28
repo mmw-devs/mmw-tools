@@ -21,5 +21,6 @@ export async function prReview(input, cfg) {
         verdict: input.verdict,
         message: input.message ?? "",
         repo: cfg.repo,
+        ...(cfg.confirmationId ? { confirmation_id: cfg.confirmationId } : {}),
     });
 }

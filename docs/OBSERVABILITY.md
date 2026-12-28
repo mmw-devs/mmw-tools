@@ -110,6 +110,10 @@ without parsing tool arguments.
   means changing the broker protocol; it is not a logging change.
 - The auth core records member and role changes in its own audit table, but not
   per-call route-table reads. Those are policy inputs, not execution events.
+  When server-side strong confirmation (ADR-0003) is used, `mmw-tools-auth` also
+  audits `confirmation-created`, `confirmation-approved`, `confirmation-denied`,
+  and `confirmation-consumed` events, while `MmwRuntime` forwards the approved
+  `confirmationId` (separate from `runId`) to the broker write call.
 - There is no sampling, no span tree, and no latency histogram. The gate records
   decisions, not durations.
 - The `pr_merge` operations-contract check runs inside the broker before approval

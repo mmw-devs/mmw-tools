@@ -85,6 +85,7 @@ export async function prMerge(input, cfg) {
             merge_method: method,
             commit_title: input.commit_title,
             repo: cfg.repo,
+            ...(cfg.confirmationId ? { confirmation_id: cfg.confirmationId } : {}),
         }, { timeoutMs: 120_000 });
         return {
             number,

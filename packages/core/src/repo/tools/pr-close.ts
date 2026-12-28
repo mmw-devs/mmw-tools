@@ -16,6 +16,7 @@ export interface PrCloseConfig {
   brokerUrl?: string;
   writeAuthFile?: string;
   requireBrokerWrites?: boolean;
+  confirmationId?: string;
 }
 
 interface PrView {
@@ -46,7 +47,11 @@ export async function prClose(
       number: number;
       closed: boolean;
       already?: boolean;
-    }>(brokerCfg, "/v1/write/pr_close", { pr_number: number, repo: cfg.repo });
+    }>(brokerCfg, "/v1/write/pr_close", {
+      pr_number: number,
+      repo: cfg.repo,
+      ...(cfg.confirmationId ? { confirmation_id: cfg.confirmationId } : {}),
+    });
     return {
       number: result.number ?? number,
       closed: true,

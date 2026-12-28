@@ -356,6 +356,7 @@ export class MmwRuntime {
         }
 
         // 3. Confirmation port (strict fail-closed + post-confirm recheck)
+        let approvedConfirmationId: string | undefined;
         if (spec.requiresConfirmation) {
           if (!this.confirmation) {
             const err = new MmwRefusedError(
@@ -418,6 +419,7 @@ export class MmwRuntime {
             throw err;
           }
 
+          approvedConfirmationId = confirmation.confirmationId;
           await this.recordAudit({
             kind: "confirmation_decision",
             runId,
@@ -475,7 +477,14 @@ export class MmwRuntime {
                 repoEntry,
                 signal: call.signal,
               })
-            : await this.dispatchBuiltin(spec, args, call.sessionId, workspace, repoEntry);
+            : await this.dispatchBuiltin(
+                spec,
+                args,
+                call.sessionId,
+                workspace,
+                repoEntry,
+                approvedConfirmationId
+              );
 
           await this.recordAudit({
             kind: "tool_call",
@@ -524,7 +533,8 @@ export class MmwRuntime {
     args: Record<string, unknown>,
     sessionId: string,
     workspace: WorkspaceSnapshot,
-    repoEntry: RepoEntry | undefined
+    repoEntry: RepoEntry | undefined,
+    confirmationId?: string
   ): Promise<unknown> {
     if (spec.fullId === "mmw-tools-status.status") {
       const flow = this.authFor(repoEntry?.key ?? this.repos.defaultKey);
@@ -732,7 +742,10 @@ export class MmwRuntime {
           cfg
         );
       case "race-ops.pr_close":
-        return prClose({ pr_number: args.pr_number as number }, cfg);
+        return prClose(
+          { pr_number: args.pr_number as number },
+          confirmationId ? { ...cfg, confirmationId } : cfg
+        );
       case "race-ops.pr_list":
         return prList(
           {
@@ -756,7 +769,7 @@ export class MmwRuntime {
             verdict: args.verdict as "approve" | "request_changes",
             message: args.message as string | undefined,
           },
-          cfg
+          confirmationId ? { ...cfg, confirmationId } : cfg
         );
       case "race-ops.pr_merge":
         return prMerge(
@@ -765,7 +778,7 @@ export class MmwRuntime {
             merge_method: args.merge_method as "merge" | "squash" | "rebase" | undefined,
             commit_title: args.commit_title as string | undefined,
           },
-          cfg
+          confirmationId ? { ...cfg, confirmationId } : cfg
         );
       default:
         throw new MmwRefusedError("mmw_contract_mismatch", `未实现的操作 ${spec.fullId}`);

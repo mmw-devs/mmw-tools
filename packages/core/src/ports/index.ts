@@ -25,7 +25,7 @@ export interface ConfirmationRequest {
 }
 
 export type ConfirmationResult =
-  | { status: "approved"; note?: string }
+  | { status: "approved"; note?: string; confirmationId?: string }
   | { status: "denied"; reason?: string }
   | { status: "required"; reason: string; url?: string; ticketId?: string };
 

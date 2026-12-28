@@ -2,7 +2,7 @@
 
 Status: target design
 
-本文是跨模块架构决策提案，覆盖 [`ADR-0002`](ADR-0002-MULTI-AGENT-ADAPTERS.md) 遗留的两个独立议题：**决策 1A（`dsh-mmw-tools/` 与 `broker/` 两步拆离）** 与 **决策 2A（基于 `mmw-tools-auth` 浏览器会话的服务端强确认）**。**下文所述的 `mmw-tools-broker/` 拆离、`adapters/dsh/` 迁移、auth-core 确认挑战表、broker 校验以及 `BrokerServerConfirmPort` 目前均尚未实现。**
+本文是跨模块架构决策提案，覆盖 [`ADR-0002`](ADR-0002-MULTI-AGENT-ADAPTERS.md) 遗留的两个独立议题：**决策 1A（`dsh-mmw-tools/` 与 `broker/` 两步拆离）** 与 **决策 2A（基于 `mmw-tools-auth` 浏览器会话的服务端强确认）**。**决策 1A 第 1 步与决策 2A 前后端均已实现**；尚未实现的部分仅限下文“仍未实现”所列的后续项。
 
 ## 决策摘要
 
@@ -74,7 +74,6 @@ Status: target design
 
 ## 3. 尚未实现清单
 
-- **决策 2A 客户端**：`packages/core` 的 `computeConfirmParamsHash` / `BrokerServerConfirmPort`、`packages/mcp-runtime` 与 `adapters/codex/install.mjs` 的 `--confirm-mode server`。
 - **决策 1A 第 2 步（`v0.11.0`）**：`dsh-mmw-tools/` 迁至 `adapters/dsh/`、`LICENSE` 上移至仓库根、解耦打包脚本对 `dsh-mmw-tools/node_modules/typescript` 的引用。
 - **可选增强（2B）**：飞书机器人交互卡片作为第二确认通道。
 
@@ -90,3 +89,9 @@ Status: target design
 
 - `mmw-tools-auth` 新增 `Policy.requiresConfirmation(fullId)`（单一真源读取 `contracts/tools.json`）、`confirmations` SQLite 表与安全 `login_tx.next_path` 迁移、完整确认挑战接口、独立严格 CSP 确认页（`confirmHtml` / `confirmJs`）及安全飞书登录回跳。
 - `mmw-tools-broker` 新增 `computeConfirmParamsHash`、`BROKER_REQUIRE_STRONG_CONFIRM`（`false` / `merge` / `all`）、`MMW_BROKER_SHARED_SECRET`，并在 `writePrMerge`、`writePrClose`、`writePrReview` 写入前强制调用原子 `/consume` 校验。
+
+### 决策 2A 客户端已完成（2026-12-28）
+
+- `packages/core` 新增 `computeConfirmParamsHash`（与 `mmw-tools-broker` 严格一致的规范化 SHA-256 指纹）与 `BrokerServerConfirmPort`（复用 `feishu.credential()`、混合短同步轮询 + HTTPS 确认链接重试），并在 `MmwRuntime` 执行管线将批准后的 `confirmationId` 透传给 `pr_merge`、`pr_close`、`pr_review` 的 broker 写请求。
+- `packages/mcp-runtime` 与 `adapters/codex/install.mjs` 新增 `--confirm-mode server`（亦可通过环境变量 `MMW_CONFIRM_MODE=server` 指定）。
+- 新增端到端回归测试 `packages/core/tests/broker-server-confirm.test.mjs`，联调真实 `mmw-tools-auth` 与 `mmw-tools-broker`（`strongConfirmMode: "all"`）验证了：直连 broker 无强确认被 `412` 拒绝、插件 token 不能代签、人类浏览器会话批准后重试成功且确认记录单次消费防重放。

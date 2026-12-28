@@ -12,7 +12,11 @@ export async function prClose(input, cfg) {
         requireBrokerWrites: cfg.requireBrokerWrites,
     };
     if (brokerWriteEnabled(brokerCfg)) {
-        const result = await brokerWrite(brokerCfg, "/v1/write/pr_close", { pr_number: number, repo: cfg.repo });
+        const result = await brokerWrite(brokerCfg, "/v1/write/pr_close", {
+            pr_number: number,
+            repo: cfg.repo,
+            ...(cfg.confirmationId ? { confirmation_id: cfg.confirmationId } : {}),
+        });
         return {
             number: result.number ?? number,
             closed: true,

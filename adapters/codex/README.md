@@ -37,7 +37,7 @@ node adapters/codex/install.mjs --workspace /abs/path/to/target-repo
 | `--workspace <abs-dir>` | 必填。绑定的目标仓库工作区绝对路径 |
 | `--name <mcp-name>` | 可选。MCP 服务名，默认 `mmw-tools`；多工作区使用不同名称 |
 | `--data-dir <abs-dir>` | 可选。独立状态目录（必须为绝对路径） |
-| `--confirm-mode <mode>` | 可选。`auto`（默认）、`elicitation-only` 或 `web` |
+| `--confirm-mode <mode>` | 可选。`auto`（默认）、`elicitation-only`、`web` 或 `server`（见 [ADR-0003](../../docs/ADR-0003-BROKER-SEPARATION-AND-STRONG-CONFIRM.md)） |
 | `--auth-url <url>` | 可选。覆盖 auth core 地址 |
 | `--broker-url <url>` | 可选。覆盖 broker 地址 |
 | `--codex <path>` | 可选。显式指定 `codex` 可执行文件或受支持的 Windows npm `.cmd` shim |
@@ -49,7 +49,7 @@ node adapters/codex/install.mjs --workspace /abs/path/to/target-repo
 ## 飞书登录与人工确认
 
 - **登录（方案 C）**：执行 `node <cli.js> login` 在浏览器完成飞书登录，或直接调用 `mmw_tools_status` 获取本机授权页地址。
-- **人工确认**：契约标记 `requiresConfirmation` 的操作（见 [`contracts/REFERENCE.md`](../../contracts/REFERENCE.md)）在 `auto` 模式下优先使用 MCP form elicitation；若客户端不支持则回退到本机浏览器一次性确认页（`LoopbackWebConfirmPort`）。设置 `--confirm-mode elicitation-only` 可禁止回退。
+- **人工确认**：契约标记 `requiresConfirmation` 的操作（见 [`contracts/REFERENCE.md`](../../contracts/REFERENCE.md)）在 `auto` 模式下优先使用 MCP form elicitation；若客户端不支持则回退到本机浏览器一次性确认页（`LoopbackWebConfirmPort`）。设置 `--confirm-mode elicitation-only` 可禁止回退；设置 `--confirm-mode server`（或环境变量 `MMW_CONFIRM_MODE=server`）可启用基于 `mmw-tools-auth` 浏览器会话的服务端强确认（`BrokerServerConfirmPort`）。
 
 ## 排查
 

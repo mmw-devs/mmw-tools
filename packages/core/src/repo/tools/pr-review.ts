@@ -16,6 +16,7 @@ export interface PrReviewConfig {
   brokerUrl?: string;
   writeAuthFile?: string;
   requireBrokerWrites?: boolean;
+  confirmationId?: string;
 }
 
 export interface PrReviewResult {
@@ -61,5 +62,6 @@ export async function prReview(
     verdict: input.verdict,
     message: input.message ?? "",
     repo: cfg.repo,
+    ...(cfg.confirmationId ? { confirmation_id: cfg.confirmationId } : {}),
   });
 }
