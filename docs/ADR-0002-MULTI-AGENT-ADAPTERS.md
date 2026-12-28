@@ -158,6 +158,13 @@ WorkspacePort
 
 ### 仍未实现
 
-- 阶段 2：`packages/mcp-runtime`（单进程 stdio MCP Server、`mmw-tools` CLI、`LoopbackWebService`、`LoopbackWebConfirmPort`、`McpElicitationConfirmPort`、`McpWorkspacePort`）；
 - 阶段 3：`dsh-mmw-tools/` 瘦身为进程内直调 `packages/core` 的薄适配层、移除 `dsh-mmw-tools/mcp-server/` 并收口根 `skills/race-ops-ops/SKILL.md`；
 - 阶段 4：`adapters/codex/`、`adapters/antigravity/`、统一版本校验脚本及 GitHub Release 工作流。
+
+### 阶段 2 已完成（2026-12-28）
+
+- 新增 `packages/mcp-runtime/`（单进程自包含 stdio MCP 运行时 + `mmw-tools` CLI，无内部 MCP 子进程）。
+- 安全本机 Web 底座：`LoopbackWebService` 仅监听 `127.0.0.1:0`，强制校验单 `Host`、loopback 地址、`Sec-Fetch-Site`、`Origin`、恒定时间 `x-mmw-csrf`、严格 JSON body 与每请求 nonce CSP，同时承载飞书登录页与一次性人工确认页（票据绑定 `sessionId`、`operationId`、`repo` 与规范化参数 SHA-256 指纹，原子消费防重放）。
+- 可复用端口积木：`LoopbackWebConfirmPort`（混合交互模式：同步短等待 + 超时返回确认链接与票据）、`McpElicitationConfirmPort`（支持 `elicitation.form` 时内联确认，否则按配置降级或严格拒绝）、`McpWorkspacePort`（显式 `--workspace` / MCP `roots` / fallback `cwd`）与 `CliAndWebAuthUiPort`（方案 C）。
+- 单进程 MCP Server 工厂 `createMmwMcpServer`（`ajv` 输入校验、标准 MCP `annotations`、会话身份自生成、`roots` 动态刷新与 stdio 退出清理）、独立装配工厂 `createStandaloneServer`（始终强制 `feishuEnabled`、`workspaceGuardEnabled`、`requireBrokerWrites`）与 `mmw-tools` CLI（`login` / `logout` / `status` / `serve`）。
+- 完成 `LoopbackWebService`、混合确认端口、elicitation 端口、真实 `InMemoryTransport` MCP 端到端与 CLI 登录/状态/退出测试套件。

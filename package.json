@@ -10,6 +10,8 @@
     "check:contracts": "node scripts/check-contracts.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "build:core": "node dsh-mmw-tools/node_modules/typescript/bin/tsc -p packages/core/tsconfig.json",
-    "test:core": "node --test packages/core/tests/*.test.mjs"
+    "test:core": "node --test packages/core/tests/*.test.mjs",
+    "build:mcp-runtime": "node packages/mcp-runtime/node_modules/typescript/bin/tsc -p packages/mcp-runtime/tsconfig.json",
+    "test:mcp-runtime": "node --test packages/mcp-runtime/tests/*.test.mjs"
   }
 }
