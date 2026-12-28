@@ -156,13 +156,34 @@ test("antigravity install.mjs installs plugin metadata, pointer-only rule, share
     assert.equal(pluginJson.name, "mmw-tools");
     assert.equal(pluginJson.version, ROOT_VERSION);
 
+    const templateMcpConfig = JSON.parse(
+      readFileSync(path.join(REPO_ROOT, "adapters", "antigravity", "mcp_config.json"), "utf8")
+    );
+    assert.ok(templateMcpConfig.mcpServers.mcp, "template must register server key 'mcp'");
+    assert.equal(
+      templateMcpConfig.mcpServers["mmw-tools"],
+      undefined,
+      "template must not duplicate plugin name in MCP server key"
+    );
+
     const mcpConfig = JSON.parse(readFileSync(path.join(target, "mcp_config.json"), "utf8"));
-    const server = mcpConfig.mcpServers["mmw-tools"];
+    const server = mcpConfig.mcpServers.mcp;
+    assert.ok(server, "installed mcp_config.json must register server key 'mcp'");
+    assert.equal(mcpConfig.mcpServers["mmw-tools"], undefined);
     assert.equal(server.command, process.execPath);
     assert.ok(path.isAbsolute(server.args[0]));
     assert.ok(server.args.includes("--adapter"));
     assert.ok(server.args.includes("antigravity"));
     assert.ok(server.args.includes("--no-browser"));
+
+    const noWsOutput = [];
+    await installAntigravity(["--target", target, "--no-browser"], {
+      stdout: (text) => noWsOutput.push(text),
+    });
+    assert.ok(
+      noWsOutput.join("").includes("--workspace"),
+      "install without --workspace should print binding guidance"
+    );
 
     const rule = readFileSync(path.join(target, "rules", "AGENTS.md"), "utf8");
     assert.equal(rule.startsWith("---"), false, "Antigravity plugin rules/AGENTS.md must have no frontmatter");
