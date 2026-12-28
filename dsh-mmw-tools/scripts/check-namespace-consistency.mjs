@@ -9,6 +9,9 @@
  *   - dsh-mmw-tools/cordis.patch.yml       (- id:, name:)
  *   - dsh-mmw-tools/src/const.ts           (PLUGIN_DISPLAY_NAME)
  *   - dsh-mmw-tools/lib/client.js          (__ModuleLoader__ id)
+ *   - adapters/codex/.codex-plugin/plugin.json (name, version, skills)
+ *   - .agents/plugins/marketplace.json     (plugins[0].name, source.path)
+ *   - adapters/antigravity/plugin.json     (name, version, allowed keys, suggestedPrompts)
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -58,9 +61,28 @@ const rootPkg = readJson(path.join(REPO_ROOT, "package.json"));
 const corePkg = readJson(path.join(REPO_ROOT, "packages", "core", "package.json"));
 const mcpRuntimePkg = readJson(path.join(REPO_ROOT, "packages", "mcp-runtime", "package.json"));
 const dshPkg = readJson(path.join(DSH_ROOT, "package.json"));
+const codexPlugin = readJson(path.join(REPO_ROOT, "adapters", "codex", ".codex-plugin", "plugin.json"));
+const marketplace = readJson(path.join(REPO_ROOT, ".agents", "plugins", "marketplace.json"));
+const antigravityPlugin = readJson(path.join(REPO_ROOT, "adapters", "antigravity", "plugin.json"));
 const coreConsts = readConstExports(path.join(REPO_ROOT, "packages", "core", "src", "constants.ts"));
 const dshConsts = readConstExports(path.join(DSH_ROOT, "src", "const.ts"));
 const cordis = readCordisPatch(path.join(DSH_ROOT, "cordis.patch.yml"));
+
+const ANTIGRAVITY_ALLOWED_KEYS = new Set([
+  "name",
+  "description",
+  "logo",
+  "suggestedPrompts",
+  "displayName",
+  "version",
+  "author",
+  "homepage",
+  "repository",
+  "disabled",
+]);
+const antigravityUnknownKeys = antigravityPlugin
+  ? Object.keys(antigravityPlugin).filter((k) => !ANTIGRAVITY_ALLOWED_KEYS.has(k))
+  : ["<missing>"];
 
 const expectedVersion = rootPkg?.version ?? null;
 const checks = [
@@ -107,6 +129,53 @@ const checks = [
   {
     label: "lib/client.js exists and registers id=dsh-mmw-tools",
     actual: clientBundleShapeOk(path.join(DSH_ROOT, "lib", "client.js"), "dsh-mmw-tools"),
+    expected: true,
+  },
+  {
+    label: "adapters/codex/.codex-plugin/plugin.json name matches PLUGIN_ID",
+    actual: codexPlugin?.name ?? null,
+    expected: coreConsts.PLUGIN_ID,
+  },
+  {
+    label: "adapters/codex/.codex-plugin/plugin.json version matches root package.json",
+    actual: codexPlugin?.version ?? null,
+    expected: expectedVersion,
+  },
+  {
+    label: "adapters/codex/.codex-plugin/plugin.json skills points to ./skills/",
+    actual: codexPlugin?.skills ?? null,
+    expected: "./skills/",
+  },
+  {
+    label: ".agents/plugins/marketplace.json plugins[0].name matches PLUGIN_ID",
+    actual: marketplace?.plugins?.[0]?.name ?? null,
+    expected: coreConsts.PLUGIN_ID,
+  },
+  {
+    label: ".agents/plugins/marketplace.json plugins[0].source.path points to ./adapters/codex",
+    actual: marketplace?.plugins?.[0]?.source?.path ?? null,
+    expected: "./adapters/codex",
+  },
+  {
+    label: "adapters/antigravity/plugin.json name matches PLUGIN_ID",
+    actual: antigravityPlugin?.name ?? null,
+    expected: coreConsts.PLUGIN_ID,
+  },
+  {
+    label: "adapters/antigravity/plugin.json version matches root package.json",
+    actual: antigravityPlugin?.version ?? null,
+    expected: expectedVersion,
+  },
+  {
+    label: "adapters/antigravity/plugin.json uses only allowed top-level keys",
+    actual: antigravityUnknownKeys.length,
+    expected: 0,
+  },
+  {
+    label: "adapters/antigravity/plugin.json has at most 3 suggestedPrompts",
+    actual: Array.isArray(antigravityPlugin?.suggestedPrompts)
+      ? antigravityPlugin.suggestedPrompts.length <= 3
+      : true,
     expected: true,
   },
 ];

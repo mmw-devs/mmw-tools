@@ -101,6 +101,9 @@ jobs:
           pnpm build
           pnpm test
 
+      - name: Test platform adapters and packaging
+        run: node --test adapters/tests/adapters.test.mjs
+
       # Build before check: `check:namespace` asserts that lib/client.js exists
       # and `check:pack` asserts the tarball contains lib/core and bundled skills.
       - name: Build host bundle and client bundle

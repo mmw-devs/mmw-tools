@@ -99,6 +99,11 @@ Markdown 就能执行。这种重复是故意的，也有文档记录：见
 | `skills/` | 共享作业 Skill 唯一源（`race-ops-ops/SKILL.md`），由各平台构建/打包期消费。 |
 | `packages/core/` | 平台无关内核：契约索引生成物、Ports 接口、认证/策略/工作区/审计/工具引擎与统一执行管线（ADR-0002 阶段 1）。 |
 | `packages/mcp-runtime/` | 单进程自包含 stdio MCP Server、`mmw-tools` CLI 与可复用登录/确认/工作区端口积木（ADR-0002 阶段 2）。 |
+| `adapters/codex/` | Codex 薄适配层：插件清单、安装器、引导 Skill 与说明。见 [`adapters/codex/README.md`](adapters/codex/README.md)。 |
+| `adapters/antigravity/` | Antigravity 薄适配层：`plugin.json`、`mcp_config.json` 模板、规则指针、安装器与说明。见 [`adapters/antigravity/README.md`](adapters/antigravity/README.md)。 |
+| `.agents/plugins/marketplace.json` | Codex 本地插件 marketplace 清单（指向 `./adapters/codex`）。 |
+| `scripts/package-adapters.mjs` | 将 Codex 与 Antigravity 打包为无软链接自包含发布包（含共享 Skill 与校验和）。 |
+| `.github/workflows/release.yml` | 由 `vX.Y.Z` tag 触发的 GitHub Release 流程，校验版本并发布各平台预构建包。 |
 | `mmw-tools-auth/` | 飞书 H5 授权核心：OAuth、成员、角色、plugin token、路由表。见 [`mmw-tools-auth/README.md`](mmw-tools-auth/README.md)。 |
 | `mmw-tools-auth/deploy/` | systemd/nginx/TLS 安装、经验证的 SQLite 快照、健康检查 timer、回滚。见 [`deploy/README.md`](mmw-tools-auth/deploy/README.md)。 |
 | `dsh-mmw-tools/README.md` | 插件 README——安装、配置、工具、安全模型。 |
@@ -191,6 +196,7 @@ node dsh-mmw-tools/node_modules/typescript/bin/tsc -p packages/core/tsconfig.jso
 node --test packages/core/tests/*.test.mjs
 node packages/mcp-runtime/node_modules/typescript/bin/tsc -p packages/mcp-runtime/tsconfig.json
 node --test packages/mcp-runtime/tests/*.test.mjs
+node --test adapters/tests/adapters.test.mjs
 cd dsh-mmw-tools
 pnpm check                    # typecheck、跨包命名/版本一致性、全量测试与打包检查
 ```

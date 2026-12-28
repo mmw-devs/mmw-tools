@@ -18,6 +18,8 @@ When two documents disagree, the higher entry wins:
 | Core engine, ports, contracts catalog, and repo/PR tools | [`packages/core/src/`](../packages/core/src/) |
 | Standalone MCP runtime, CLI, and reusable confirmation/web ports | [`packages/mcp-runtime/src/`](../packages/mcp-runtime/src/) |
 | DSH thin adapter, gate hook, and settings panel | [`dsh-mmw-tools/src/`](../dsh-mmw-tools/src/) |
+| Codex and Antigravity thin adapters and installers | [`adapters/codex/`](../adapters/codex/), [`adapters/antigravity/`](../adapters/antigravity/) |
+| Self-contained adapter packaging and release workflow | [`scripts/package-adapters.mjs`](../scripts/package-adapters.mjs), [`.github/workflows/release.yml`](../.github/workflows/release.yml) |
 | Shared operating skill | [`skills/`](../skills/) |
 | Plugin version and scripts | [`package.json`](../package.json), [`dsh-mmw-tools/package.json`](../dsh-mmw-tools/package.json) |
 | Deployment layout and host operations | [`mmw-tools-auth/deploy/`](../mmw-tools-auth/deploy/) |
@@ -159,7 +161,7 @@ most operational weight.
 | [`docs/CONFORMANCE.md`](CONFORMANCE.md) | historical | 2026-11-11 claims-vs-evidence snapshot; not current behaviour. |
 | [`docs/MULTI-REPO-ROUTING.md`](MULTI-REPO-ROUTING.md) | target design | Multi-repo authorization options; none implemented. |
 | [`docs/ADR-0001-MULTI-REPO.md`](ADR-0001-MULTI-REPO.md) | target design | Multi-repo registry, tool identity, and session binding decision; unimplemented. |
-| [`docs/ADR-0002-MULTI-AGENT-ADAPTERS.md`](ADR-0002-MULTI-AGENT-ADAPTERS.md) | target design | Multi-agent platform (DSH / Codex / Antigravity) Core + Ports + Adapters architecture, SSOT consolidation, and GitHub release proposal; unimplemented. |
+| [`docs/ADR-0002-MULTI-AGENT-ADAPTERS.md`](ADR-0002-MULTI-AGENT-ADAPTERS.md) | target design | Multi-agent platform (DSH / Codex / Antigravity) Core + Ports + Adapters architecture, SSOT consolidation, and GitHub release proposal (Phases 1–4 implemented; Phase 2 server-side confirm and path migration remain). |
 | [`docs/TOOL-NAMING.md`](TOOL-NAMING.md) | living | Tool/operation naming rules; repositories never appear in names; CI enforcement. |
 | [`scripts/doc-map.json`](../scripts/doc-map.json) | manifest | Document-to-source map used by the impact check. |
 

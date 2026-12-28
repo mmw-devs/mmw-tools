@@ -10,6 +10,7 @@
  *                     [--data-dir <dir>] [--broker-url <url>] [--auth-url <url>]
  *                     [--confirm-mode auto|elicitation-only|web] [--no-browser]
  */
+import { realpathSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -236,11 +237,18 @@ export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number
   return 1;
 }
 
-const isEntrypoint =
-  typeof process.argv[1] === "string" &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+function isMainModule(): boolean {
+  if (typeof process.argv[1] !== "string") return false;
+  const resolved = path.resolve(process.argv[1]);
+  if (import.meta.url === pathToFileURL(resolved).href) return true;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(resolved)).href;
+  } catch {
+    return false;
+  }
+}
 
-if (isEntrypoint) {
+if (isMainModule()) {
   runCli(process.argv.slice(2))
     .then((code) => {
       if (code !== 0) process.exitCode = code;

@@ -2,7 +2,7 @@
 
 Status: target design
 
-本文是跨模块架构决策提案，描述面向多个 Agent 平台的重构目标与约束。**本文所述的分层拆分、契约扩展、单进程 MCP 运行时、CLI 与新平台适配层目前均尚未实现。** 现行实现仍以 [`README.md`](../README.md) 与 [`dsh-mmw-tools/README.md`](../dsh-mmw-tools/README.md) 为准。
+本文是跨模块架构决策提案，描述面向多个 Agent 平台的重构目标与约束。**阶段 1 至阶段 4（契约扩展、`packages/core`、`packages/mcp-runtime`、DSH 瘦身、Codex/Antigravity 适配与 GitHub Release 工作流）均已实现**；尚未实现的部分仅限下文“仍未实现”所列的后续演进项。现行使用方式见 [`README.md`](../README.md) 与各平台 README。
 
 ## 决策摘要
 
@@ -172,6 +172,14 @@ WorkspacePort
 - 单一版本与命名守卫：扩展 `dsh-mmw-tools/scripts/check-namespace-consistency.mjs`，在 CI 中强制校验根 `package.json`、`packages/core`、`CORE_VERSION`、`packages/mcp-runtime` 与 `dsh-mmw-tools` 版本一致。
 - CI 与文档地图更新：[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 已接入 `packages/core` 与 `packages/mcp-runtime` 构建测试，移除已删除的 `mcp-server` 子项目步骤；[`scripts/doc-map.json`](../scripts/doc-map.json) source globs 已迁移至新源码路径。
 
+### 阶段 4 已完成（2026-12-28）
+
+- Codex 适配层：新增 [`adapters/codex/`](../adapters/codex/)（`.codex-plugin/plugin.json`、零依赖 `install.mjs`、引导 Skill [`skills/mmw-tools-setup/SKILL.md`](../adapters/codex/skills/mmw-tools-setup/SKILL.md) 与 [`README.md`](../adapters/codex/README.md)）及根 [`.agents/plugins/marketplace.json`](../.agents/plugins/marketplace.json)，吸收原 `origin/codex/mmw-tools-compat` 的清单与安装器设计，指向单进程 `packages/mcp-runtime`。
+- Antigravity 适配层：新增 [`adapters/antigravity/`](../adapters/antigravity/)（仅含合法顶层字段的 `plugin.json`、`mcp_config.json` 模板、无 frontmatter 指针型 `rules/AGENTS.md`、零依赖 `install.mjs` 与 [`README.md`](../adapters/antigravity/README.md)）。
+- 自包含打包与版本守卫：新增 [`scripts/package-adapters.mjs`](../scripts/package-adapters.mjs)（输出无软链接、含根 `skills/race-ops-ops/SKILL.md` 副本、排除 `typescript`/`@types` 的自包含运行时包，并执行 `--version` 冒烟校验与可选 `.tar.gz` + `SHA256SUMS.txt` 归档）；修复了 macOS 符号链接路径下 `cli.js` / `install.mjs` 入口判断的 `realpathSync` 兼容问题；扩展 `dsh-mmw-tools/scripts/check-namespace-consistency.mjs` 覆盖 Codex / Antigravity 清单与 marketplace。
+- 自动化测试与发布流：新增 `adapters/tests/adapters.test.mjs` 并接入 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 三端矩阵；新增 [`.github/workflows/release.yml`](../.github/workflows/release.yml) 由 `vX.Y.Z` tag 驱动验证与 GitHub Release 发布。
+
 ### 仍未实现
 
-- 阶段 4：`adapters/codex/`、`adapters/antigravity/` 与 GitHub Release 工作流。
+- 后续独立议题：评估 `dsh-mmw-tools/` 目录路径迁移。
+- 后续安全增强（Phase 2）：broker / 飞书侧服务端强确认（`BrokerServerConfirmPort`），用于补齐“本地进程可读取写凭据绕过本地确认弹窗”的缺口。

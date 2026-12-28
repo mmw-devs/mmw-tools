@@ -1,0 +1,145 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: verify & release
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            dsh-mmw-tools/pnpm-lock.yaml
+            packages/mcp-runtime/pnpm-lock.yaml
+
+      - name: Verify release tag matches root package.json version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::Tag version ($TAG_VERSION) does not match root package.json ($PKG_VERSION)."
+            exit 1
+          fi
+
+      - name: Validate feature contracts
+        run: node scripts/check-contracts.mjs
+
+      - name: Check documentation rules
+        run: node scripts/check-docs.mjs
+
+      - name: Test document impact map
+        run: node --test scripts/doc-impact.test.mjs
+
+      - name: Test auth core
+        run: node mmw-tools-auth/tests/run.mjs
+
+      - name: Install plugin dependencies
+        working-directory: dsh-mmw-tools
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and test packages/core
+        run: |
+          node dsh-mmw-tools/node_modules/typescript/bin/tsc -p packages/core/tsconfig.json
+          node --test packages/core/tests/*.test.mjs
+
+      - name: Install, build, and test packages/mcp-runtime
+        working-directory: packages/mcp-runtime
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm test
+
+      - name: Test platform adapters and packaging
+        run: node --test adapters/tests/adapters.test.mjs
+
+      - name: Build host bundle and client bundle
+        working-directory: dsh-mmw-tools
+        run: pnpm build:all
+
+      - name: Committed bundles match the source
+        working-directory: dsh-mmw-tools
+        run: |
+          set -e
+          changed=$(git diff --name-only --ignore-cr-at-eol -- lib)
+          stray=$(git status --porcelain --ignored -- lib | sed -n 's/^!! //p' | grep -v node_modules || true)
+          if [ -n "$changed" ] || [ -n "$stray" ]; then
+            echo "::error::lib/ is stale relative to src/ or packages/core/. Rebuild and commit the output."
+            printf '%s\n' "$changed" "$stray"
+            exit 1
+          fi
+
+      - name: Run DSH checks and real-git integration suite
+        working-directory: dsh-mmw-tools
+        run: |
+          pnpm check
+          pnpm test:integration
+
+      - name: Package self-contained Codex and Antigravity release archives
+        run: node scripts/package-adapters.mjs --out release-artifacts --skip-build --archive
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mmw-tools-adapters
+          path: |
+            release-artifacts/*.tar.gz
+            release-artifacts/SHA256SUMS.txt
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="$GITHUB_REF_NAME"
+          NOTES="$(mktemp)"
+          cat > "$NOTES" <<EOF
+          ## MMW Tools ${TAG}
+
+          ### DSH 插件（源码内含预构建 \`lib/\`）
+          \`\`\`sh
+          dsh plugin --profile <profile> add "git+https://github.com/mmw-devs/mmw-tools.git#path:/dsh-mmw-tools"
+          \`\`\`
+
+          ### Codex 预构建包
+          下载 \`mmw-tools-codex-${TAG}.tar.gz\`，解压后运行：
+          \`\`\`sh
+          node install.mjs --workspace /abs/path/to/target-repo
+          \`\`\`
+
+          ### Antigravity 预构建包
+          下载 \`mmw-tools-antigravity-${TAG}.tar.gz\`，解压后运行：
+          \`\`\`sh
+          node install.mjs
+          \`\`\`
+
+          校验文件：\`SHA256SUMS.txt\`
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-artifacts/*.tar.gz release-artifacts/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" release-artifacts/*.tar.gz release-artifacts/SHA256SUMS.txt --title "MMW Tools ${TAG}" --notes-file "$NOTES"
+          fi

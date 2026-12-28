@@ -81,12 +81,23 @@ offline. Do not delete either file without re-running that check.
 
 ## Release checklist
 
+Multi-platform releases are automated by [`.github/workflows/release.yml`](../../.github/workflows/release.yml)
+when a `vX.Y.Z` tag matching root `package.json` is pushed. The workflow runs
+all verification suites, packages self-contained symlink-free tarballs for
+Codex (`mmw-tools-codex-v<version>.tar.gz`) and Antigravity
+(`mmw-tools-antigravity-v<version>.tar.gz`) via
+[`scripts/package-adapters.mjs`](../../scripts/package-adapters.mjs) (bundling
+the single-source root `skills/race-ops-ops/SKILL.md`), writes
+`SHA256SUMS.txt`, and publishes a GitHub Release alongside the git-installable
+DSH `lib/` artifacts.
+
 ```sh
 cd dsh-mmw-tools
 
 # 1. Bump the version in root package.json (SSOT), packages/core/package.json,
 #    packages/core/src/constants.ts (CORE_VERSION), packages/mcp-runtime/package.json,
-#    and dsh-mmw-tools/package.json; add a CHANGELOG section.
+#    dsh-mmw-tools/package.json, adapters/codex/.codex-plugin/plugin.json, and
+#    adapters/antigravity/plugin.json; add a CHANGELOG section.
 #    `pnpm check:namespace` verifies they all match.
 
 # 2. Clean build from scratch — a stale dist in the tree is the most

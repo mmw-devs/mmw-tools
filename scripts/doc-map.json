@@ -231,9 +231,11 @@
     {
       "path": "dsh-mmw-tools/docs/PUBLISHING.md",
       "status": "living",
-      "defines": "发布清单与分发渠道。",
+      "defines": "发布清单、多平台 GitHub Release 流程与分发渠道。",
       "sources": [
-        "dsh-mmw-tools/package.json"
+        "dsh-mmw-tools/package.json",
+        "scripts/package-adapters.mjs",
+        ".github/workflows/release.yml"
       ]
     },
     {
@@ -264,6 +266,46 @@
       "status": "living",
       "defines": "race-ops-ops 共享 skill 的操作说明（单一源，打包给各平台）。",
       "sources": []
+    },
+    {
+      "path": "adapters/codex/README.md",
+      "status": "living",
+      "defines": "Codex 适配层的安装、参数、登录与确认模式说明。",
+      "sources": [
+        "adapters/codex/.codex-plugin/plugin.json",
+        "adapters/codex/install.mjs",
+        ".agents/plugins/marketplace.json",
+        "scripts/package-adapters.mjs"
+      ]
+    },
+    {
+      "path": "adapters/codex/skills/mmw-tools-setup/SKILL.md",
+      "status": "living",
+      "defines": "Codex 接入引导 skill：安装器、方案 C 登录与确认流程。",
+      "sources": [
+        "adapters/codex/install.mjs",
+        "packages/mcp-runtime/src/cli.ts"
+      ]
+    },
+    {
+      "path": "adapters/antigravity/README.md",
+      "status": "living",
+      "defines": "Antigravity 适配层的安装、参数、登录与确认模式说明。",
+      "sources": [
+        "adapters/antigravity/plugin.json",
+        "adapters/antigravity/mcp_config.json",
+        "adapters/antigravity/install.mjs",
+        "scripts/package-adapters.mjs"
+      ]
+    },
+    {
+      "path": "adapters/antigravity/rules/AGENTS.md",
+      "status": "living",
+      "defines": "Antigravity 插件加载的精简规则指针与安全纪律。",
+      "sources": [
+        "adapters/antigravity/plugin.json",
+        "adapters/antigravity/mcp_config.json"
+      ]
     },
     {
       "path": "docs/CONFORMANCE.md",
