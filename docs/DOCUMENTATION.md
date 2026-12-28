@@ -15,6 +15,7 @@ When two documents disagree, the higher entry wins:
 | Human-readable contract tables | [`contracts/REFERENCE.md`](../contracts/REFERENCE.md) — generated, never hand-edited |
 | Route table semantics | [`mmw-tools-auth/src/policy.mjs`](../mmw-tools-auth/src/policy.mjs) |
 | Auth-core endpoints and HTTP behaviour | [`mmw-tools-auth/src/server.mjs`](../mmw-tools-auth/src/server.mjs) |
+| Shared GitHub App token broker service | [`mmw-tools-broker/`](../mmw-tools-broker/) |
 | Core engine, ports, contracts catalog, and repo/PR tools | [`packages/core/src/`](../packages/core/src/) |
 | Standalone MCP runtime, CLI, and reusable confirmation/web ports | [`packages/mcp-runtime/src/`](../packages/mcp-runtime/src/) |
 | DSH thin adapter, gate hook, and settings panel | [`dsh-mmw-tools/src/`](../dsh-mmw-tools/src/) |

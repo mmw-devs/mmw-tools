@@ -20,12 +20,13 @@ else
 fi
 
 echo "== directories =="
-mkdir -p "$DEST/broker" "$DEST/lib/auth"
+mkdir -p "$DEST/broker" "$DEST/lib/core/auth"
 
 echo "== files =="
 install -m 0644 "$STAGE/core.mjs"        "$DEST/broker/core.mjs"
 install -m 0644 "$STAGE/server.mjs"      "$DEST/broker/server.mjs"
-install -m 0644 "$STAGE/github-app.js"   "$DEST/lib/auth/github-app.js"
+install -m 0644 "$STAGE/read-cache.mjs"  "$DEST/broker/read-cache.mjs"
+install -m 0644 "$STAGE/github-app.js"   "$DEST/lib/core/auth/github-app.js"
 
 # Private key and env: read-only for the service user only.
 install -m 0400 "$STAGE"/*.pem           "$DEST/app.pem"

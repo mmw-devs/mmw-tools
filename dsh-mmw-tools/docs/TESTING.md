@@ -36,8 +36,8 @@ host validation.
 | `tests/bundle-apply.test.mjs` | `apply()` registers its tools, routes and prompt section; disposers; idempotence |
 | `tests/feishu-gate.test.mjs` | authorization tables, repository-scoped `?repo=` requests and per-repository cache, gate decisions (including `pr_review` / `pr_merge` / `pr_close` asks), refusal-code prefixes, token rotation and refresh |
 | `tests/repo-selection.test.mjs` | repository registry (case, idempotence, switching refused), gate before/after `select_repo`, `select_repo` allowed while the route table lags, registry-only repository resolved after refresh through the single replaced registry and per-repository auth resolver, no-registry compatibility, `buildRepoEntries` and the `MMW_REPOS` table, registry-cache overlay and round-trip, scoped grant table selection and cross-repository `[mmw_contract_mismatch]` |
-| `broker/tests/core.test.mjs` (policy section) | `.dsh-mmw-tools.yaml` parsing: quoted/bare/inline lists, preflight/bootstrap, `prDefaultDraft`, non-v1 and missing-`/` rejection |
-| `broker/tests/server.test.mjs` (policy section) | `GET /repo-policy?repo=` returns the parsed rules and forwards the Feishu token |
+| `mmw-tools-broker/tests/core.test.mjs` (policy section) | `.dsh-mmw-tools.yaml` parsing: quoted/bare/inline lists, preflight/bootstrap, `prDefaultDraft`, non-v1 and missing-`/` rejection (run from repo root) |
+| `mmw-tools-broker/tests/server.test.mjs` (policy section) | `GET /repo-policy?repo=` returns the parsed rules and forwards the Feishu token (run from repo root) |
 | `tests/workspace-guard.test.mjs` | workspace relevance, status/`select_repo` exemptions, `repo_clone` bootstrap, neutral refusals, symlinked and case-variant spellings of one directory |
 | `tests/workspace-mode.test.mjs` | registry + `origin` remote + policy-file marker: managed/unmanaged/mismatch/bootstrap/unknown, scp/https remotes, `.git` file/worktree |
 | `tests/routes-integration.test.mjs` | real HTTP against the loopback routes (loopback fence, method, malformed body) |
@@ -47,9 +47,9 @@ host validation.
 | `tests/session-store.test.mjs` | credential persistence, masking, clearing |
 | `tests/broker-client.test.mjs` | broker HTTP client behavior, including repo-scoped installation-token queries |
 | `tests/broker-auth.test.mjs` | Feishu-only credential exchange, repo mismatch, cache-hit write-auth refresh |
-| `broker/tests/core.test.mjs` | broker core state and policy, read-only client tokens, write authorization, idempotency, `pr_close`, `pr_review`, Feishu identity trailers/markers, review approval state and merge gating, merge approval, base-branch contract gate, close ownership, path allow/deny, read-proxy authorization and ref checks |
-| `broker/tests/read-cache.test.mjs` | the server-side git mirror and one-shot bundle: `baseSha`, missing branch, bundle clone, cleanup, TTL refetch, unsafe path rejection |
-| `broker/tests/server.test.mjs` | the broker HTTP surface, both credential headers, `/v1/write/*` routing for edit/create/close/merge, and `/v1/read/*` routing/refusals |
+| `mmw-tools-broker/tests/core.test.mjs` | broker core state and policy, read-only client tokens, write authorization, idempotency, `pr_close`, `pr_review`, Feishu identity trailers/markers, review approval state and merge gating, merge approval, base-branch contract gate, close ownership, path allow/deny, read-proxy authorization and ref checks (run from repo root) |
+| `mmw-tools-broker/tests/read-cache.test.mjs` | the server-side git mirror and one-shot bundle: `baseSha`, missing branch, bundle clone, cleanup, TTL refetch, unsafe path rejection (run from repo root) |
+| `mmw-tools-broker/tests/server.test.mjs` | the broker HTTP surface, both credential headers, `/v1/write/*` routing for edit/create/close/merge, and `/v1/read/*` routing/refusals (run from repo root) |
 | `scripts/check-namespace-consistency.mjs` | the single version across root `package.json`, `packages/core`, `CORE_VERSION`, `packages/mcp-runtime`, and `dsh-mmw-tools`, plus the DSH plugin id/name and built client bundle |
 | `scripts/check-pack-contents.mjs` | the npm tarball contains `lib/` (including `lib/core/index.js` and `lib/bundled-skills.js`) and `LICENSE`, and excludes `src/`, `tests/`, and duplicate `skills/` |
 

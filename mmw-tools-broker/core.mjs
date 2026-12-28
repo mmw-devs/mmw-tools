@@ -7,10 +7,9 @@
  * has to be provable without a network.
  *
  * Reuse, not duplication: JWT signing and the installation-token
- * exchange come from the compiled `lib/core/auth/github-app.js` (with a
- * fallback to the legacy `lib/auth/github-app.js` path for existing
- * deployments). The broker therefore needs `pnpm build` to have run before
- * it starts — documented in docs/AUTH-BROKER.md.
+ * exchange come from the compiled `packages/core/dist/auth/github-app.js`
+ * (falling back to `lib/core/auth/github-app.js` or the legacy
+ * `lib/auth/github-app.js` path for existing standalone deployments).
  *
  * Invariants:
  *   - The App private key never leaves this process, and no error message
@@ -2577,11 +2576,14 @@ function encodePath(pathname) {
 }
 
 /**
- * Loads the GitHub App JWT/token helper from the current `lib/core/` layout,
- * falling back to the legacy `lib/auth/` path for existing deployments.
+ * Loads the GitHub App JWT/token helper from:
+ *   1. `../packages/core/dist/auth/github-app.js` (monorepo checkout)
+ *   2. `../lib/core/auth/github-app.js` (new standalone broker layout)
+ *   3. `../lib/auth/github-app.js` (legacy `/opt/race-ops-broker` layout)
  */
 export async function loadGithubAppModule() {
   const candidates = [
+    new URL("../packages/core/dist/auth/github-app.js", import.meta.url),
     new URL("../lib/core/auth/github-app.js", import.meta.url),
     new URL("../lib/auth/github-app.js", import.meta.url),
   ];

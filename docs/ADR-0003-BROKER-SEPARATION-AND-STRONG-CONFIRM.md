@@ -74,8 +74,15 @@ Status: target design
 
 ## 3. 尚未实现清单
 
-- **决策 1A 第 1 步**：`dsh-mmw-tools/broker/` → `mmw-tools-broker/` 拆离与 CI/Release 独立测试步骤。
 - **决策 2A 后端**：`mmw-tools-auth` 确认表、接口、确认页与 `mmw-tools-broker` 校验门禁。
 - **决策 2A 客户端**：`packages/core` 的 `computeConfirmParamsHash` / `BrokerServerConfirmPort`、`packages/mcp-runtime` 与 `adapters/codex/install.mjs` 的 `--confirm-mode server`。
 - **决策 1A 第 2 步（`v0.11.0`）**：`dsh-mmw-tools/` 迁至 `adapters/dsh/`、`LICENSE` 上移至仓库根、解耦打包脚本对 `dsh-mmw-tools/node_modules/typescript` 的引用。
 - **可选增强（2B）**：飞书机器人交互卡片作为第二确认通道。
+
+## 实现进度
+
+### 决策 1A 第 1 步已完成（2026-12-28）
+
+- 已将 `dsh-mmw-tools/broker/` 移至顶层 [`mmw-tools-broker/`](../mmw-tools-broker/)，新增 [`mmw-tools-broker/README.md`](../mmw-tools-broker/README.md) 并登记至 `scripts/doc-map.json`。
+- `loadGithubAppModule()` 与 `scripts/whoami.mjs` 统一按 `packages/core/dist/auth/github-app.js` → `lib/core/auth/github-app.js` → `lib/auth/github-app.js` 顺序加载。
+- 已从 `dsh-mmw-tools/package.json` 移除 broker 测试，并在 CI 与 Release 工作流增加独立 `Test broker` 步骤。

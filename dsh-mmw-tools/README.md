@@ -387,8 +387,8 @@ node --test packages/core/tests/*.test.mjs
 | `tests/session-store.test.mjs` | 凭据持久化、脱敏、清理 | — |
 | `tests/broker-client.test.mjs` | broker HTTP 客户端行为 | — |
 | `tests/broker-auth.test.mjs` | 仅飞书凭据交换、仓库不匹配、缓存命中时刷新 write-auth | — |
-| `broker/tests/core.test.mjs` | broker core、只读客户端 token、base 分支契约门、close 归属 | — |
-| `broker/tests/server.test.mjs` | broker HTTP 表面和 `/v1/write/*` 路由 | — |
+| `mmw-tools-broker/tests/core.test.mjs` | 独立 broker core、只读客户端 token、base 分支契约门、close 归属（仓库根运行） | — |
+| `mmw-tools-broker/tests/server.test.mjs` | 独立 broker HTTP 表面和 `/v1/write/*` 路由（仓库根运行） | loopback HTTP |
 | `packages/core/tests/*.test.mjs` | 目录生成、data-dir、requireBrokerWrites、执行流水线、guard、PR 预览、契约门、remote 脱敏与 broker 读路径 | `git`（部分） |
 | `packages/mcp-runtime/tests/*.test.mjs` | 单进程 MCP server、loopback web/确认、elicitation 端口与 roots | loopback HTTP |
 | `tests/integration-git.test.mjs` | 针对 git 的工具体，包括 `repo_edit` 回滚 | `git`、`spawn` |

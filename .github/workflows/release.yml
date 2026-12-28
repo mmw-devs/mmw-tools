@@ -64,6 +64,12 @@ jobs:
           node dsh-mmw-tools/node_modules/typescript/bin/tsc -p packages/core/tsconfig.json
           node --test packages/core/tests/*.test.mjs
 
+      - name: Test broker
+        run: |
+          node mmw-tools-broker/tests/core.test.mjs
+          node mmw-tools-broker/tests/read-cache.test.mjs
+          node mmw-tools-broker/tests/server.test.mjs
+
       - name: Install, build, and test packages/mcp-runtime
         working-directory: packages/mcp-runtime
         run: |

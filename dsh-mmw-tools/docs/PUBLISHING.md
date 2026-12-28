@@ -107,10 +107,9 @@ pnpm build:all
 
 # 3. Verify.
 pnpm check
-#    `pnpm check` includes the workspace relevance suites, the broker
-#    base-branch contract/ownership cases, and the read-cache mirror
-#    (which needs git on PATH). A release that only passes the old tool
-#    tests is not enough. Broker tests are not packed into the tarball.
+#    `pnpm check` includes the workspace relevance suites, namespace/version
+#    consistency, and pack contents. The standalone broker suites now run from
+#    the repo root (`node mmw-tools-broker/tests/{core,read-cache,server}.test.mjs`).
 #
 #    Also run the core and standalone MCP runtime suites from the repo root:
 #    node --test ../packages/core/tests/*.test.mjs

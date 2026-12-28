@@ -104,6 +104,7 @@ Markdown 就能执行。这种重复是故意的，也有文档记录：见
 | `.agents/plugins/marketplace.json` | Codex 本地插件 marketplace 清单（指向 `./adapters/codex`）。 |
 | `scripts/package-adapters.mjs` | 将 Codex 与 Antigravity 打包为无软链接自包含发布包（含共享 Skill 与校验和）。 |
 | `.github/workflows/release.yml` | 由 `vX.Y.Z` tag 触发的 GitHub Release 流程，校验版本并发布各平台预构建包。 |
+| `mmw-tools-broker/` | 跨平台共用的服务端 GitHub App token broker 与读写代理（原 `dsh-mmw-tools/broker/`）。见 [`mmw-tools-broker/README.md`](mmw-tools-broker/README.md)。 |
 | `mmw-tools-auth/` | 飞书 H5 授权核心：OAuth、成员、角色、plugin token、路由表。见 [`mmw-tools-auth/README.md`](mmw-tools-auth/README.md)。 |
 | `mmw-tools-auth/deploy/` | systemd/nginx/TLS 安装、经验证的 SQLite 快照、健康检查 timer、回滚。见 [`deploy/README.md`](mmw-tools-auth/deploy/README.md)。 |
 | `dsh-mmw-tools/README.md` | 插件 README——安装、配置、工具、安全模型。 |
@@ -195,6 +196,9 @@ node mmw-tools-auth/tests/run.mjs
 node --test scripts/prune-merged-branches.test.mjs
 node dsh-mmw-tools/node_modules/typescript/bin/tsc -p packages/core/tsconfig.json
 node --test packages/core/tests/*.test.mjs
+node mmw-tools-broker/tests/core.test.mjs
+node mmw-tools-broker/tests/read-cache.test.mjs
+node mmw-tools-broker/tests/server.test.mjs
 node packages/mcp-runtime/node_modules/typescript/bin/tsc -p packages/mcp-runtime/tsconfig.json
 node --test packages/mcp-runtime/tests/*.test.mjs
 node --test adapters/tests/adapters.test.mjs

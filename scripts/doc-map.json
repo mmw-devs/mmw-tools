@@ -368,6 +368,15 @@
         "mmw-tools-auth/deploy/*.conf",
         "mmw-tools-auth/deploy/systemd/**"
       ]
+    },
+    {
+      "path": "mmw-tools-broker/README.md",
+      "status": "living",
+      "defines": "独立 GitHub App token broker 服务的职责、环境变量、测试与部署入口。",
+      "sources": [
+        "mmw-tools-broker/*.mjs",
+        "mmw-tools-broker/deploy/**"
+      ]
     }
   ]
 }

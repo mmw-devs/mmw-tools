@@ -8,10 +8,11 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const pluginRoot = path.resolve(import.meta.dirname, "..", "..");
+const brokerRoot = path.resolve(import.meta.dirname, "..");
 const githubAppCandidates = [
-  path.join(pluginRoot, "lib", "core", "auth", "github-app.js"),
-  path.join(pluginRoot, "lib", "auth", "github-app.js"),
+  path.join(brokerRoot, "..", "packages", "core", "dist", "auth", "github-app.js"),
+  path.join(brokerRoot, "lib", "core", "auth", "github-app.js"),
+  path.join(brokerRoot, "lib", "auth", "github-app.js"),
 ];
 const githubAppPath = githubAppCandidates.find((candidate) => existsSync(candidate)) ?? githubAppCandidates[0];
 const { mintAppJwt } = await import(pathToFileURL(githubAppPath).href);
