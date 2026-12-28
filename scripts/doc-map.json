@@ -280,6 +280,12 @@
       "sources": []
     },
     {
+      "path": "docs/ADR-0002-MULTI-AGENT-ADAPTERS.md",
+      "status": "target design",
+      "defines": "多 Agent 平台（DSH / Codex / Antigravity）适配的 Core + Ports + Adapters 架构、确认门解耦、SSOT 收口与 GitHub 发布决策提案；尚未实现。",
+      "sources": []
+    },
+    {
       "path": "docs/TOOL-NAMING.md",
       "status": "target design",
       "defines": "工具与 operation 的命名规则、仓库不进名字的约束，以及新增仓库/工具时的强制检查。",
