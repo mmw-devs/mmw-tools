@@ -95,7 +95,8 @@ Markdown 就能执行。这种重复是故意的，也有文档记录：见
 | `AGENTS.md` | Agent 硬规则和文档地图入口。 |
 | `.dsh/skills/docs-ssot/SKILL.md` | 语义化文档更新流程和 `Doc-Impact` 记录格式。 |
 | `scripts/doc-map.json` | 文档到源码的映射，以及影响检查使用的状态标签。 |
-| `dsh-mmw-tools/` | 插件：DSH bundle、stdio MCP server、设置面板、测试。 |
+| `dsh-mmw-tools/` | DSH 薄适配层：Cordis 入口、内联 `lib/core` 与共享 Skill、设置面板与测试（不再包含独立 MCP 子项目）。 |
+| `skills/` | 共享作业 Skill 唯一源（`race-ops-ops/SKILL.md`），由各平台构建/打包期消费。 |
 | `packages/core/` | 平台无关内核：契约索引生成物、Ports 接口、认证/策略/工作区/审计/工具引擎与统一执行管线（ADR-0002 阶段 1）。 |
 | `packages/mcp-runtime/` | 单进程自包含 stdio MCP Server、`mmw-tools` CLI 与可复用登录/确认/工作区端口积木（ADR-0002 阶段 2）。 |
 | `mmw-tools-auth/` | 飞书 H5 授权核心：OAuth、成员、角色、plugin token、路由表。见 [`mmw-tools-auth/README.md`](mmw-tools-auth/README.md)。 |
@@ -191,8 +192,7 @@ node --test packages/core/tests/*.test.mjs
 node packages/mcp-runtime/node_modules/typescript/bin/tsc -p packages/mcp-runtime/tsconfig.json
 node --test packages/mcp-runtime/tests/*.test.mjs
 cd dsh-mmw-tools
-pnpm check                    # typecheck、namespace 和全量测试
-cd mcp-server && pnpm test    # MCP guard 和 schema 套件
+pnpm check                    # typecheck、跨包命名/版本一致性、全量测试与打包检查
 ```
 
 ## 许可证

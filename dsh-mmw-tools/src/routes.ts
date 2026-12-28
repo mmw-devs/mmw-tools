@@ -9,8 +9,7 @@
  * does): only 127.0.0.1 / ::1, host header must be loopback,
  * sec-fetch-site=cross-site is rejected.
  */
-import type { BrokerAuth } from "./auth/broker-auth.js";
-import type { FeishuAuth } from "./auth/feishu-auth.js";
+import type { BrokerAuth, FeishuAuth } from "@mmw-devs/mmw-tools-core";
 import { API } from "./shared/api-paths.js";
 
 // Defined in src/shared/api-paths.ts and re-exported here: the host bundle,

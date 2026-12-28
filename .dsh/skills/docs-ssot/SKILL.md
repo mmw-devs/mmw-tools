@@ -25,7 +25,7 @@ description: 当源码改动触发文档影响检查、需要修改 AGENTS.md �
 1. 本次 change 的 diff（含未提交改动时用 `--worktree`）。
 2. 影响检查输出：受影响的文档路径与触发它的源文件。
 3. 每个受影响文档的正文，以及被改动源码的公开行为。
-4. 如果改的是契约，还要有 `contracts/REFERENCE.md` 与 golden route table 的生成 diff。
+4. 如果改的是契约，还要有 `contracts/REFERENCE.md`、golden route table 与 `packages/core/src/contract/tools-catalog.generated.ts` 的生成 diff。
 
 ## 步骤
 

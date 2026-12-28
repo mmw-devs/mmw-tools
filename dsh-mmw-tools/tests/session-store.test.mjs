@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const LIB = path.resolve(__dirname, "..", "lib", "auth", "session-store.js");
+const LIB = path.resolve(__dirname, "..", "lib", "core", "index.js");
 const { SessionStore, maskToken, sessionPath } = await import(pathToFileURL(LIB).href);
 
 let pass = 0;

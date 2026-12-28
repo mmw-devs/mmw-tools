@@ -15,8 +15,11 @@ When two documents disagree, the higher entry wins:
 | Human-readable contract tables | [`contracts/REFERENCE.md`](../contracts/REFERENCE.md) — generated, never hand-edited |
 | Route table semantics | [`mmw-tools-auth/src/policy.mjs`](../mmw-tools-auth/src/policy.mjs) |
 | Auth-core endpoints and HTTP behaviour | [`mmw-tools-auth/src/server.mjs`](../mmw-tools-auth/src/server.mjs) |
-| Plugin tool map and gate | [`dsh-mmw-tools/src/gate/`](../dsh-mmw-tools/src/gate/) |
-| Plugin version and scripts | [`dsh-mmw-tools/package.json`](../dsh-mmw-tools/package.json) |
+| Core engine, ports, contracts catalog, and repo/PR tools | [`packages/core/src/`](../packages/core/src/) |
+| Standalone MCP runtime, CLI, and reusable confirmation/web ports | [`packages/mcp-runtime/src/`](../packages/mcp-runtime/src/) |
+| DSH thin adapter, gate hook, and settings panel | [`dsh-mmw-tools/src/`](../dsh-mmw-tools/src/) |
+| Shared operating skill | [`skills/`](../skills/) |
+| Plugin version and scripts | [`package.json`](../package.json), [`dsh-mmw-tools/package.json`](../dsh-mmw-tools/package.json) |
 | Deployment layout and host operations | [`mmw-tools-auth/deploy/`](../mmw-tools-auth/deploy/) |
 | Documentation ownership and impact triggers | [`scripts/doc-map.json`](../scripts/doc-map.json) |
 | Semantic document-update procedure | [`.dsh/skills/docs-ssot/SKILL.md`](../.dsh/skills/docs-ssot/SKILL.md) |

@@ -11,7 +11,7 @@
  *   $env:E2E_TOKEN = <token with repo scope>   # never logged
  *   node scripts/t5-write.mjs [owner/name] [branch]
  *
- * Requires mcp-server/dist to be built.
+ * Requires lib/core to be built (`node scripts/build-host.mjs`).
  */
 
 import path from "node:path";
@@ -22,7 +22,7 @@ import { execFileSync } from "node:child_process";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
-const TOOLS = path.join(ROOT, "mcp-server", "dist", "tools");
+const CORE = path.join(ROOT, "lib", "core", "index.js");
 
 const target = process.argv[2] ?? "mmw-devs/ffxiv-race-ops";
 const [owner, name] = target.split("/");
@@ -37,9 +37,7 @@ if (!token) {
 const workingDir =
   process.env.E2E_WORKING_DIR ?? path.join(homedir(), ".dsh", "workspaces", owner, name);
 
-const load = async (f) => (await import(pathToFileURL(path.join(TOOLS, f)).href));
-const { repoEdit } = await load("repo-edit.js");
-const { prCreate } = await load("pr-create.js");
+const { repoEdit, prCreate } = await import(pathToFileURL(CORE).href);
 
 let pass = 0;
 let fail = 0;

@@ -88,7 +88,7 @@ for (const candidate of candidates) {
 }
 
 console.log("\n--- skill file hygiene ---");
-const skillsDir = path.join(ROOT, "..", "skills");
+const skillsDir = path.join(ROOT, "..", "..", "skills");
 const dirs = existsSync(skillsDir) ? readdirSync(skillsDir, { withFileTypes: true }).filter((d) => d.isDirectory()) : [];
 truthy(dirs.length > 0, "at least one skill directory ships");
 for (const dir of dirs) {

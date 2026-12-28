@@ -52,7 +52,7 @@ mcp__mmw-tools__pr_merge
 - `operation.publicName` 就是模型看到的完整字符串，不再二次拼接。
 - 授权与审计的稳定键是 `toolId.operationId`，不是公开名。
 - 输出 schema 与 MCP 结果信封（`{content: ContentBlock[]}`）不参与命名；它们只约束返回形状，不改变 `publicName` 或 operation ID。
-- `requiresConfirmation` 字段与 `scripts/check-contracts.mjs` 生成的 `packages/core/src/contract/tools-catalog.generated.ts` 同样不参与命名；它们只把人工确认策略收口到契约唯一源，不改变 `publicName` 或 `toolId.operationId`。
+- `requiresConfirmation` 字段与 `scripts/check-contracts.mjs` 生成的 `packages/core/src/contract/tools-catalog.generated.ts` 同样不参与命名；它们只把人工确认策略收口到契约唯一源，不改变 `publicName` 或 `toolId.operationId`。DSH 适配层已改为进程内直调 `packages/core`（不再经过内部 MCP 子进程或 `MMW_REPOS` 环境变量），所有 `publicName` 保持不变。
 
 ## 3. 仓库是会话状态
 

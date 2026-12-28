@@ -4,9 +4,20 @@
 import assert from "node:assert/strict";
 
 import { PolicyGate } from "../lib/gate/gate.js";
-import { RepoRegistry, repoKey } from "../lib/gate/repo-registry.js";
-import { buildRepoEntries, createRepoAuthResolver, mcpBindingEnv, mergeRepoCacheEntries, normalizeBinding, refreshRepoRegistry } from "../lib/index.js";
-import { readRepoRegistryCache, writeRepoRegistryCache } from "../lib/gate/repo-cache.js";
+import {
+  RepoRegistry,
+  readRepoRegistryCache,
+  repoKey,
+  writeRepoRegistryCache,
+} from "../lib/core/index.js";
+import {
+  buildRepoEntries,
+  createRepoAuthResolver,
+  mergeRepoCacheEntries,
+  normalizeBinding,
+  refreshRepoRegistry,
+  repoToolConfigFor,
+} from "../lib/index.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -167,11 +178,11 @@ const fakeAuth = { routes: async () => routes };
   truthy(entries[1].tokenFile.includes("xivstrat-relay"), "extra entry gets its own token file");
   truthy(entries[1].workingDir.includes("xivstrat-relay"), "extra entry gets a derived working directory");
 
-  const env = mcpBindingEnv(binding, "/work/race-ops", "", entries);
-  const table = JSON.parse(env.MMW_REPOS);
-  eq(table.length, 2, "MMW_REPOS carries every entry");
-  eq(table[1].key, "mmw-devs/xivstrat-relay", "MMW_REPOS keeps the full key");
-  eq(table[1].preflight.cmd, "npm run validate", "MMW_REPOS carries preflight defaults");
+  const cfg = repoToolConfigFor(entries[1], "https://broker.example.test", "/tmp/write-auth.json");
+  eq(cfg.repo, "mmw-devs/xivstrat-relay", "repoToolConfigFor keeps the full key");
+  eq(cfg.baseBranch, "master", "repoToolConfigFor keeps the extra base branch");
+  eq(cfg.preflight.cmd, "npm run validate", "repoToolConfigFor carries preflight defaults");
+  eq(cfg.brokerUrl, "https://broker.example.test", "repoToolConfigFor carries broker URL");
 }
 
 // ---- Registry cache overlay -------------------------------------------

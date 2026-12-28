@@ -70,9 +70,9 @@ DSH 侧边栏 → **插件（Plugins）** → **添加插件** → **安装第�
 git+https://github.com/mmw-devs/mmw-tools.git#path:/dsh-mmw-tools
 ```
 
-面板接受 npm 包名、git 仓库和本地目录；本插件是 monorepo 的子目录，所以要用 `#path:` 选择器。安装、启用，然后**重启 DSH**（host bundle 和 MCP 子进程都在启动时加载）。
+面板接受 npm 包名、git 仓库和本地目录；本插件是 monorepo 的子目录，所以要用 `#path:` 选择器。安装、启用，然后**重启 DSH**（host bundle 与内嵌的 `lib/core/` 都在启动时加载）。
 
-如果面板拒绝这个地址，就克隆仓库，把同一个对话框指向本地目录 `<clone>/dsh-mmw-tools`——构建产物（`lib/`、`mcp-server/dist/`）已经提交，操作者机器上不需要构建。
+如果面板拒绝这个地址，就克隆仓库，把同一个对话框指向本地目录 `<clone>/dsh-mmw-tools`——构建产物（`lib/`，含 `lib/core/` 与 `lib/bundled-skills.js`）已经提交，操作者机器上不需要构建。
 
 然后打开 **Settings → MMW Tools**，点击 **使用飞书登录**。这是唯一的登录方式：完成前门禁会拒绝所有业务工具（`mmw_tools_status` 例外），broker 根据飞书身份签发仓库 token。不涉及 GitHub 账号、OAuth 授权或 client secret。仓库访问由 broker 的 GitHub App 身份完成；写代理见 `docs/AUTH-BROKER.md` §13。
 
@@ -120,8 +120,7 @@ dsh plugin --profile <profile> add "git+https://github.com/mmw-devs/mmw-tools.gi
 git clone https://github.com/mmw-devs/mmw-tools.git
 cd mmw-tools/dsh-mmw-tools
 pnpm install
-pnpm --filter dsh-mmw-tools-mcp build   # MCP 子进程
-pnpm build:all                          # host bundle + client bundle
+pnpm build:all                          # 构建 packages/core、内嵌 skill、host bundle 与 client bundle
 
 dsh plugin --profile <profile> add file:$PWD   # 用 `file:`，不要用 `link:` —— 见下文
 # 重启 `dsh web`
@@ -191,11 +190,11 @@ repos:                               # 可选；额外的仓库
     branchPrefix: content/
 ```
 
-`repoBinding` 永远是第一个（默认）仓库。每个 `repos` 条目用相同字段合并，省略的字段回退到默认值。会话必须先调用 `mcp__mmw-tools__select_repo`，之后不能再切换仓库。插件把选中的 `owner/name` 通过 `_meta.mmwRepo` 和 `MMW_REPOS` 传给 MCP 子进程；每个仓库有自己的工作副本和 installation-token 文件（`~/.dsh/dsh-mmw-tools-installation-<owner>-<name>.json`）。broker 的 token 请求带 `?repo=`，所以签出的 token 绑定所选仓库，而不是默认仓库。
+`repoBinding` 永远是第一个（默认）仓库。每个 `repos` 条目用相同字段合并，省略的字段回退到默认值。会话必须先调用 `mcp__mmw-tools__select_repo`，之后不能再切换仓库。插件在进程内直接调用从 `packages/core` 构建的 `lib/core/` 执行工具（不再拉起独立 MCP 子进程，也不再依赖 `@modelcontextprotocol/sdk`）；每个仓库有自己的工作副本和 installation-token 文件（`~/.dsh/dsh-mmw-tools-installation-<owner>-<name>.json`）。broker 的 token 请求带 `?repo=`，所以签出的 token 绑定所选仓库，而不是默认仓库。
 
 启用飞书后，auth core 的仓库注册表（`GET /v1/agent/repos`，在 **Admin → 仓库注册表** 管理）是仓库坐标的权威；写规则来自该仓库 base 分支上的 `.dsh-mmw-tools.yaml`。该规则文件还可以设置 `requireFeishuIdentity`（写操作与 PR 必须带飞书提交人身份）和 `requireReviewApproval`（由机器人提交的 PR 合并前需要非提交人的批准、且当前提交不能有请求修改）。`select_repo` 绑定前先刷新注册表，并立即用刷新结果替换进程内唯一的仓库表；后续的仓库校验、规则读取和按仓库认证构造都只读这张表。它拒绝没有启用的仓库，然后读取该仓库的 grants（`GET /v1/agent/routes?repo=`），如果成员在那里没有 `select_repo` 角色就拒绝绑定；业务调用使用同一张按仓库的表，所以所选仓库没有授权的成员拿到的是空 operation 表，而不是全局角色集。Grants 在 **Admin → 成员 → 仓库授权** 按成员编辑。
-规则文件通过 broker 读取（`GET /repo-policy?repo=`），从不直接从 GitHub 读。文件缺失、非法或不可达都会让选择失败，返回 `[mmw_policy_unavailable]`；绝不会回退到 profile 里的副本。解析出的 allow/deny 列表、`branchPrefix`、`preflight`、`bootstrap` 和 `prDefaultDraft` 会写回同一张仓库表里的当前条目；缓存从这张表导出，供 MCP 每次调用重新读取。
-因为 DSH 在加载时同步注册工具，最后一次成功刷新会缓存到 `~/.dsh/mmw-tools-repos.json`（0600），下次启动覆盖到 profile 上；`select_repo` 在绑定前先刷新注册表并整表替换进程内的唯一仓库表，再按这张表校验，因此 admin UI 新增的仓库不用等插件 reload 即可直接选择。刷新时若某个已构造认证对象对应的仓库已不在表中，会一并删除。MCP 子进程按调用读取缓存，也能解析启动后才新增的仓库。没有启用飞书的 profile 继续使用 profile 文件里的 `repos`。
+规则文件通过 broker 读取（`GET /repo-policy?repo=`），从不直接从 GitHub 读。文件缺失、非法或不可达都会让选择失败，返回 `[mmw_policy_unavailable]`；绝不会回退到 profile 里的副本。解析出的 allow/deny 列表、`branchPrefix`、`preflight`、`bootstrap` 和 `prDefaultDraft` 会写回同一张仓库表里的当前条目，并同步写入 `~/.dsh/mmw-tools-repos.json` 缓存。
+因为 DSH 在加载时同步注册工具，最后一次成功刷新会缓存到 `~/.dsh/mmw-tools-repos.json`（0600），下次启动覆盖到 profile 上；`select_repo` 在绑定前先刷新注册表并整表替换进程内的唯一仓库表，再按这张表校验，因此 admin UI 新增的仓库不用等插件 reload 即可直接选择。刷新时若某个已构造认证对象对应的仓库已不在表中，会一并删除。没有启用飞书的 profile 继续使用 profile 文件里的 `repos`。
 
 | 字段 | 含义 |
 |---|---|
@@ -216,7 +215,7 @@ repos:                               # 可选；额外的仓库
 有三件事让漂移可见：
 
 1. [`cordis.patch.yml`](cordis.patch.yml) 带一个 `SSOT WARNING — MIRRORED FACTS` 块，列出每个镜像字段及其 `AGENTS.md` 来源。
-2. bundle apply 时，[`src/agents-md-check.ts`](src/agents-md-check.ts) 从绑定仓库拉取 `AGENTS.md`，与 binding 做子串指纹比较，不匹配时记录警告。它不阻塞；`AGENTS.md` 是权威。
+2. bundle apply 时，[`../packages/core/src/repo/agents-md-check.ts`](../packages/core/src/repo/agents-md-check.ts) 从绑定仓库拉取 `AGENTS.md`，与 binding 做子串指纹比较，不匹配时记录警告。它不阻塞；`AGENTS.md` 是权威。
 3. [`docs/OPERATIONS-SYNC.md`](docs/OPERATIONS-SYNC.md) 说明谁负责更新哪一边。
 
 ## 设置面板
@@ -256,7 +255,7 @@ plugin token 进入最后一天后会自动轮换：一个六小时一次的 wat
 | `repo_read` / `repo_edit` / `pr_create` / `pr_review` / `pr_close` / `pr_merge` 中任意一个 | `contents: read`、`pull_requests: read` |
 | 都没有 | 拒绝（`feishu-no-access`） |
 
-写操作逐次代理，从不为客户端铸造：`repo_edit`、`pr_create`、`pr_review`、`pr_close` 和 `pr_merge` 走 `POST /v1/write/*`，代理在使用只存在于 broker 内存里的写 token 之前，会重新校验确切的 operation。插件把用于这些调用的飞书 plugin token 存到 `~/.dsh/dsh-mmw-tools-write-auth.json`（权限 `0600`）；MCP 子进程读取它并发送 `X-MMW-Feishu-Token`。请求形状和 approval nonce 见 `docs/AUTH-BROKER.md` §13。
+写操作逐次代理，从不为客户端铸造：`repo_edit`、`pr_create`、`pr_review`、`pr_close` 和 `pr_merge` 走 `POST /v1/write/*`，代理在使用只存在于 broker 内存里的写 token 之前，会重新校验确切的 operation。插件把用于这些调用的飞书 plugin token 存到 `~/.dsh/dsh-mmw-tools-write-auth.json`（权限 `0600`），调用 broker 写代理时通过 `X-MMW-Feishu-Token` 发送。请求形状和 approval nonce 见 `docs/AUTH-BROKER.md` §13。
 
 正是 broker 侧的校验，让飞书登录成为安全边界，而不只是客户端门禁。
 
@@ -296,7 +295,7 @@ plugin token 进入最后一天后会自动轮换：一个六小时一次的 wat
 | `bootstrap` | 已注册 checkout，但根目录还没有 `.git` | 只能用 `select_repo` 和 `repo_clone`；变成 checkout 前业务工具保持拒绝 |
 | `unknown` | 宿主无法报告工作目录 | 拒绝；绝不 fail open |
 
-这是**相关性过滤器**，不是安全边界。飞书门禁、`select_repo` 和 broker 自己的授权仍然决定一次调用能做什么。它也不会把工具从会话的 schema 列表里隐藏，MCP 子进程仍然随插件启动——只有专用 profile 才能给你一个完全看不到插件的会话。
+这是**相关性过滤器**，不是安全边界。飞书门禁、`select_repo` 和 broker 自己的授权仍然决定一次调用能做什么。它也不会把工具从会话的 schema 列表里隐藏——只有专用 profile 才能给你一个完全看不到插件的会话。
 
 `mmw_tools_status` 始终可调用：它是诊断界面，报告当前 `workspace` 模式以及业务工具被拒的原因。
 
@@ -315,11 +314,13 @@ plugin token 进入最后一天后会自动轮换：一个六小时一次的 wat
 | `mmw_tools_status` | 认证状态、仓库绑定、`AGENTS.md` 漂移 |
 | `mmw_tools_run` | 准备项目上下文和操作规则；之后由 agent 驱动 MCP 工具 |
 
-### MCP 工具（`mcp__mmw-tools__*`）
+### 业务工具（`mcp__mmw-tools__*`，进程内由 `lib/core/` 执行）
+
+共享 skill 的唯一源文件位于仓库根 [`skills/race-ops-ops/SKILL.md`](../skills/race-ops-ops/SKILL.md)，构建时由 `scripts/build-host.mjs` 打包进 `lib/bundled-skills.js`。
 
 | 工具 | 用途 |
 |---|---|
-| `select_repo` | 把本会话绑定到 auth-core 注册表中启用的一个仓库。业务工具之前必须调用；未选择的会话会收到 `[mmw_route_denied]`，切换到另一个仓库会被拒绝。它在路由表之前由本地会话状态决定，所以滞后的角色表不会阻塞选择；先刷新注册表并用它替换进程内唯一仓库表，再校验仓库、读按仓库的 grants，成员没有 `select_repo` 角色会被拒绝。它还通过 broker 读 `.dsh-mmw-tools.yaml`，文件缺失或非法时失败关闭；规则写回同一张表的条目。注册表和规则结果会缓存，供下次插件加载和 MCP 逐次调用使用 |
+| `select_repo` | 把本会话绑定到 auth-core 注册表中启用的一个仓库。业务工具之前必须调用；未选择的会话会收到 `[mmw_route_denied]`，切换到另一个仓库会被拒绝。它在路由表之前由本地会话状态决定，所以滞后的角色表不会阻塞选择；先刷新注册表并用它替换进程内唯一仓库表，再校验仓库、读按仓库的 grants，成员没有 `select_repo` 角色会被拒绝。它还通过 broker 读 `.dsh-mmw-tools.yaml`，文件缺失或非法时失败关闭；规则写回同一张表的条目。注册表和规则结果会缓存，供下次插件加载使用 |
 | `repo_status` | 分支、dirty 标记、HEAD SHA、未提交文件；remote URL 里的凭据会被脱敏 |
 | `repo_clone` | 有 broker 读凭据时，下载 broker 生成的 bundle 并在本地 clone；否则把 base 分支浅克隆到 `workingDir` |
 | `repo_pull` | 有 broker 读凭据时，下载 bundle 后 fetch 并重置本地分支；否则 `git pull --rebase origin <branch>`。工作树 dirty 时都拒绝 |
@@ -341,7 +342,7 @@ plugin token 进入最后一天后会自动轮换：一个六小时一次的 wat
 
 **任何 I/O 之前应用的 guard。** 路径穿越、symlink 逃逸和大小写变体：工作区归属先把两侧解析成真实路径（`realpath`）再比较，默认大小写不敏感的文件系统（macOS APFS / Windows NTFS）上 denylist 也按大小写折叠匹配；allowlist/denylist，deny 优先于 allow；分支前缀和 base 分支拒绝；commit message、PR 标题、PR 正文和 `user_request` 中的 token 形状字符串检测；单文件、单 commit 和 PR 正文的字节上限；pre-flight 命令通过 `execFile` 执行（不经 shell）。
 
-**Token。** 1 小时的客户端 installation token 放在 `~/.dsh/dsh-mmw-tools-installation.json`（`0600`），因为 MCP 子进程从磁盘读它。它始终只读。写操作使用 `~/.dsh/dsh-mmw-tools-write-auth.json`（`0600`），里面是飞书 pluginToken——绝不是 GitHub token；broker 把写 token 留在内存。飞书 plugin token 放在 `~/.dsh/dsh-mmw-tools-feishu.json`（`0600`）。三个文件都用同目录临时文件 + `rename` 原子写入，读者不会看到半截 JSON。所有这些在 agent 能读到的视图里都会脱敏，也从不写入日志、commit message、PR 正文或审计轨迹。退出飞书会清除本地副本，并让 auth core 丢弃会话。
+**Token。** 1 小时的客户端 installation token 放在 `~/.dsh/dsh-mmw-tools-installation.json`（`0600`）。它始终只读。写操作使用 `~/.dsh/dsh-mmw-tools-write-auth.json`（`0600`），里面是飞书 pluginToken——绝不是 GitHub token；broker 把写 token 留在内存。飞书 plugin token 放在 `~/.dsh/dsh-mmw-tools-feishu.json`（`0600`）。三个文件都用同目录临时文件 + `rename` 原子写入，读者不会看到半截 JSON。所有这些在 agent 能读到的视图里都会脱敏，也从不写入日志、commit message、PR 正文或审计轨迹。退出飞书会清除本地副本，并让 auth core 丢弃会话。
 
 **审计。** `mmw_tools_run` 把 `mmw_tools_run_start` / `mmw_tools_run_created` / `refused` 事件追加到 `~/.dsh/dsh-mmw-tools-audit.jsonl`（模式 `0600`，1 MiB 轮换）。每个字符串字段都会递归脱敏；请求正文本身从不记录，只记录字节长度。审计写入失败只警告一次，然后静默——绝不阻塞工作。
 
@@ -356,21 +357,27 @@ plugin token 进入最后一天后会自动轮换：一个六小时一次的 wat
 
 ## 测试
 
-分三层，按运行所需条件而不是覆盖范围划分。完整理由见 [`docs/TESTING.md`](docs/TESTING.md)。
+按运行所需条件分层。完整理由见 [`docs/TESTING.md`](docs/TESTING.md)。
 
 ```sh
-pnpm check                 # typecheck + namespace + 进程内套件 + 打包内容
-cd mcp-server && pnpm test # guard、schema 和 PR-preview 断言
-pnpm test:smoke            # 通过真实 stdio 做 MCP server handshake
-pnpm test:integration      # 针对真实 git 仓库运行 MCP 工具体
+pnpm check                           # typecheck + 跨包版本/namespace 检查 + 进程内套件 + 打包内容
+pnpm test:integration                # 针对真实 git 仓库运行核心工具体
+```
+
+核心包与独立 MCP 运行时测试从仓库根运行：
+
+```sh
+node dsh-mmw-tools/node_modules/typescript/bin/tsc -p packages/core/tsconfig.json
+node --test packages/core/tests/*.test.mjs
+(cd packages/mcp-runtime && pnpm build && pnpm test)
 ```
 
 | 套件 | 覆盖 | 需要 |
 |---|---|---|
-| `tests/skills.test.mjs` | skill 目录和 `race-ops-ops` 指令 | — |
+| `tests/skills.test.mjs` | 打包进 `lib/bundled-skills.js` 的共享 skill 目录和 `race-ops-ops` 指令 | — |
 | `tests/client-bundle.test.mjs` | `lib/client.js` 的 `__ModuleLoader__` 形状 | — |
-| `tests/bundle-apply.test.mjs` | `apply()` 注册、路由、prompt、disposer、幂等 | — |
-| `tests/feishu-gate.test.mjs` | 授权表、门禁决策、token 刷新 | — |
+| `tests/bundle-apply.test.mjs` | `apply()` 注册（含进程内全部业务工具）、路由、prompt、disposer、幂等 | — |
+| `tests/feishu-gate.test.mjs` | 授权表、门禁决策、`requiresConfirmation`、token 刷新 | — |
 | `tests/workspace-guard.test.mjs` | 工作区相关性、status/`select_repo` 豁免、`repo_clone` bootstrap、符号链接/大小写路径归属 | — |
 | `tests/workspace-mode.test.mjs` | 注册表 + `origin` remote + 规则文件标记；managed/unmanaged/mismatch/bootstrap/unknown | — |
 | `tests/routes-integration.test.mjs` | 对 loopback 路由发起真实 HTTP | — |
@@ -382,13 +389,11 @@ pnpm test:integration      # 针对真实 git 仓库运行 MCP 工具体
 | `tests/broker-auth.test.mjs` | 仅飞书凭据交换、仓库不匹配、缓存命中时刷新 write-auth | — |
 | `broker/tests/core.test.mjs` | broker core、只读客户端 token、base 分支契约门、close 归属 | — |
 | `broker/tests/server.test.mjs` | broker HTTP 表面和 `/v1/write/*` 路由 | — |
-| `mcp-server/tests/guard.test.mjs` | 每个横切 guard | — |
-| `mcp-server/tests/tools-list-schema.test.mjs` | 所有 MCP 工具都注册了可用 schema | — |
-| `mcp-server/tests/pr-preview.test.mjs` | PR 预览 URL 和 check 提取 | — |
-| `mcp-server/tests/tools-list.test.mjs` | MCP server 启动并宣告工具 | `spawn` |
+| `packages/core/tests/*.test.mjs` | 目录生成、data-dir、requireBrokerWrites、执行流水线、guard、PR 预览、契约门、remote 脱敏与 broker 读路径 | `git`（部分） |
+| `packages/mcp-runtime/tests/*.test.mjs` | 单进程 MCP server、loopback web/确认、elicitation 端口与 roots | loopback HTTP |
 | `tests/integration-git.test.mjs` | 针对 git 的工具体，包括 `repo_edit` 回滚 | `git`、`spawn` |
 
-最后两个需要带管道 stdio 的 `child_process.spawn`。沙箱拒绝时，它们会打印 `SKIP` 说明未验证什么，并以 `0` 退出——CI 在 `ubuntu-latest`、`windows-latest` 和 `macos-latest` 上都跑，所以本地 skip 不是覆盖缺口。macOS 在矩阵里同样有原因：APFS 默认大小写不敏感，`/tmp` 和 `/var` 是符号链接，工作区路径归属需要真机覆盖。
+`tests/integration-git.test.mjs` 需要带管道 stdio 的 `child_process.spawn`。沙箱拒绝时，它会打印 `SKIP` 说明未验证什么，并以 `0` 退出——CI 在 `ubuntu-latest`、`windows-latest` 和 `macos-latest` 上都跑，所以本地 skip 不是覆盖缺口。macOS 在矩阵里同样有原因：APFS 默认大小写不敏感，`/tmp` 和 `/var` 是符号链接，工作区路径归属需要真机覆盖。原有的 `mcp-server/` 与 `pnpm test:smoke` 已随 DSH 进程内重构移除；独立 MCP server 测试见 `packages/mcp-runtime/tests/`。
 
 ## 文档
 

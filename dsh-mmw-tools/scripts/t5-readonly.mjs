@@ -14,7 +14,7 @@
  *   $env:E2E_TOKEN = <token with repo scope>   # never logged
  *   node scripts/t5-readonly.mjs [owner/name]
  *
- * Requires mcp-server/dist to be built (pnpm build:all).
+ * Requires lib/core to be built (`node scripts/build-host.mjs`).
  */
 
 import path from "node:path";
@@ -24,7 +24,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
-const TOOLS = path.join(ROOT, "mcp-server", "dist", "tools");
+const CORE = path.join(ROOT, "lib", "core", "index.js");
 
 const target = process.argv[2] ?? "mmw-devs/ffxiv-race-ops";
 const [owner, name] = target.split("/");
@@ -43,12 +43,7 @@ const workingDir =
   process.env.E2E_WORKING_DIR ?? path.join(homedir(), ".dsh", "workspaces", owner, name);
 const repoUrl = `https://github.com/${owner}/${name}.git`;
 
-const load = async (file) =>
-  (await import(pathToFileURL(path.join(TOOLS, file)).href));
-const { repoStatus } = await load("repo-status.js");
-const { repoClone } = await load("repo-clone.js");
-const { repoRead } = await load("repo-read.js");
-const { repoSearch } = await load("repo-search.js");
+const { repoStatus, repoClone, repoRead, repoSearch } = await import(pathToFileURL(CORE).href);
 
 let pass = 0;
 let fail = 0;

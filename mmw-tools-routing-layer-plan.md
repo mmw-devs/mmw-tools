@@ -6,6 +6,7 @@
 > [`contracts/roles.json`](contracts/roles.json) 为准；人类可读的当前矩阵见
 > [`contracts/REFERENCE.md`](contracts/REFERENCE.md)（生成文件，勿手改）。
 > 实现入口：[`mmw-tools-auth/src/policy.mjs`](mmw-tools-auth/src/policy.mjs)、
+> [`packages/core/src/gate/`](packages/core/src/gate/)、
 > [`dsh-mmw-tools/src/gate/`](dsh-mmw-tools/src/gate/)。
 > 文档规则见 [`docs/DOCUMENTATION.md`](docs/DOCUMENTATION.md)。
 
@@ -89,9 +90,12 @@ auth core 拥有成员、角色、插件 token 和路由表；插件只消费路
 2. 未知的本插件工具一律拒绝（fail closed）。
 3. 没有可用 token 时，`mmw_tools_status` 仍可用，其余拒绝并提示登录。
 4. 不在路由表 `allowedOperations` 中的操作拒绝；父工具 allowed 不代表操作 allowed。
-5. `pr_review`、`pr_merge` 这类高危写操作在放行前还有宿主确认；`pr_merge`
-   另有 broker 的一次性 approval（绑定 PR、head SHA，5 分钟、单次使用）；
-   `pr_close` 同样要宿主确认，但不需要 approval nonce（关闭不合并，且 broker 会拒绝非 `content/*` 或
+5. `pr_review`、`pr_merge` 这类高危写操作由 [`contracts/tools.json`](contracts/tools.json)
+   的 `requiresConfirmation: true` 标记；放行前通过平台无关的 `ConfirmationPort`
+   请求人工确认（DSH 使用宿主 `tools/pre-execute` 的 `{ kind: "ask" }`，独立 MCP
+   运行时见 [`docs/ADR-0002-MULTI-AGENT-ADAPTERS.md`](docs/ADR-0002-MULTI-AGENT-ADAPTERS.md)）。
+   `pr_merge` 另有 broker 的一次性 approval（绑定 PR、head SHA，5 分钟、单次使用）；
+   `pr_close` 同样需要人工确认，但不需要 approval nonce（关闭不合并，且 broker 会拒绝非 `content/*` 或
    错误 base 的 PR）。
 6. 业务工具还要求当前会话已经用 `mcp__mmw-tools__select_repo` 选定仓库；未选
    即拒绝，`select_repo` 本身豁免。选定后不能在同一会话改选其他仓库。
@@ -110,17 +114,16 @@ auth core 拥有成员、角色、插件 token 和路由表；插件只消费路
 ## 3. 一次调用的路径
 
 ```
-DSH agent
+DSH agent / 独立 MCP 客户端
   → workspace guard（管辖范围：注册表 + 工作区 Git remote + 规则标记，防误用）
-  → Feishu gate（token、路由表、operation 级判定、会话仓库选择）
-  → MCP transport（stdio，独立子进程；`_meta.mmwRepo` 选工作副本与仓库配置；
-      结果收敛为 `{content: ContentBlock[]}`，工具错误抛出而不是塞进 `isError`）
-  → MCP bridge（结果收敛为 `{ content: ContentBlock[] }`；严格输出 schema 拒绝额外顶层字段）
+  → Policy gate（token、路由表、operation 级判定、会话仓库选择、requiresConfirmation）
+  → 执行核心（packages/core）：DSH 插件在进程内直接调用 lib/core/（不再拉起 MCP 子进程）；
+      Codex / Antigravity 等独立宿主经 packages/mcp-runtime 单进程 MCP server 调用同一核心
   → race-ops tool（读走本地 git；写请求转发到 broker；PR 工具不调用 `gh` CLI，standalone 回退用 GitHub REST API）
   → GitHub broker（读 token 只读；写操作逐次校验 operation 与 base 分支契约；
      插件只发飞书 token；legacy GitHub session 仅人工 break-glass；
      按 operation 使用内存中的 write token；close 另查分支归属）
-  → 审计（auth core events + 插件本地记录 + broker 写审计）
+  → 审计（auth core events + 本地记录 + broker 写审计）
 ```
 
 workspace guard 与 gate 是两道独立的闸：前者限制“当前工作区是否归 mmw-tools
@@ -147,7 +150,7 @@ PR 不算安全修复。
 - **角色被撤销**：写操作每次调用都重查，下一次调用即拒绝；已发出的读 token
   仍可用到过期（最多 1 小时）。在途调用不追杀。
 - **策略版本变化**：以最新拉取到的表为准；插件目前不做 revision 单调比较。
-- **MCP server 启动失败**：插件初始化失败，不注册半套工具。
+- **核心执行或传输失败**：DSH 进程内适配器加载失败时不注册半套工具；独立 MCP 宿主启动失败时同样退出。
 - **broker 会话过期**：写工具返回可诊断错误，由用户在设置面板重新登录。
 
 回滚当前是“停用插件/关闭 gate 后重启宿主”。`router.mode: legacy` 是目标设计里的
@@ -164,8 +167,9 @@ PR 不算安全修复。
    policyRevision 单调；没有 STALE 宽限期、退避、single-flight。读失败也立即拒绝。
 3. **runId 只贯穿插件侧**：gate、MCP、audit 已串起来；broker 与 auth core 尚未接收，
    所以跨服务仍无法 join。2GB 机器上优先 SQLite/JSONL，不引入 Jaeger/Elasticsearch。
-4. **MCP server 在插件启动时就拉起**：与目标状态机的“未授权不启动 Transport”
-   不一致；当前靠 gate 在调用时拒绝。
+4. **DSH 已改为进程内调用 `packages/core`**：DSH 适配器不再拉起 MCP 子进程，
+   因此没有“未授权不启动子进程”的生命周期问题；独立 MCP 宿主（`packages/mcp-runtime`）
+   仍在连接时启动单进程 server，靠 gate 在调用时拒绝。
 5. **无 rate limiting**：单仓库、单用户场景暂时可接受，多用户前必须补。
 6. **多仓库已打通注册表读取与按仓库授权**：`select_repo`、会话锁定、`_meta.mmwRepo`、
    每仓库工作副本/令牌与 broker 路由已实现；auth core 的 `repos` 表、管理 UI 与
@@ -267,6 +271,10 @@ PR 不算安全修复。
 - **v16（2026-12-19）**：把刷新收敛为单一事实来源：确认刷新后直接整表替换唯一的进程内
   仓库表，再做校验、读规则和构造按仓库认证；删掉只供部分调用读取的临时合并表，写缓存
   也只取当前表。刷新前已构造的认证对象若已不在表中会一并丢弃。
+- **v17（2026-12-28）**：核心逻辑（`auth`、`gate`、仓库/PR 工具与审计）迁入零运行时依赖的
+  [`packages/core/`](packages/core/)；契约新增 `requiresConfirmation` 并生成目录代码，驱动
+  平台无关的 `ConfirmationPort`。DSH 适配器改为进程内直接调用 `lib/core/`，移除
+  `dsh-mmw-tools/mcp-server/`；独立 MCP 运行时迁入 [`packages/mcp-runtime/`](packages/mcp-runtime/)。
 
 ## 9. 相关文档
 

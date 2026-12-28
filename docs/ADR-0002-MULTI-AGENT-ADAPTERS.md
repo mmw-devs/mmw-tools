@@ -156,11 +156,6 @@ WorkspacePort
 - 根版本源与平台无关内核：新增根 `package.json` 与零第三方运行时依赖的 `packages/core/`（含 `constants`、`errors`、`contract/catalog`、4 个 Ports SPI 接口、统一 `redaction`/`data-dir`/`audit`/`run-context`、`auth`、`gate`（由契约派生 `PolicyGate`）、`repo`（吸收 `MMW_REQUIRE_BROKER_WRITES` 与 `brokerWriteEnabled` 强制检查及全部仓库/PR 工具与 `schemas`）、`MmwRuntime` 统一执行管线（含 Fail-Closed 确认门与确认后复核））及其单元测试套件。
 - 现有 `dsh-mmw-tools/` 与共享 Skill 暂未改动，以保持阶段 1 对 DSH 零破坏。
 
-### 仍未实现
-
-- 阶段 3：`dsh-mmw-tools/` 瘦身为进程内直调 `packages/core` 的薄适配层、移除 `dsh-mmw-tools/mcp-server/` 并收口根 `skills/race-ops-ops/SKILL.md`；
-- 阶段 4：`adapters/codex/`、`adapters/antigravity/`、统一版本校验脚本及 GitHub Release 工作流。
-
 ### 阶段 2 已完成（2026-12-28）
 
 - 新增 `packages/mcp-runtime/`（单进程自包含 stdio MCP 运行时 + `mmw-tools` CLI，无内部 MCP 子进程）。
@@ -168,3 +163,15 @@ WorkspacePort
 - 可复用端口积木：`LoopbackWebConfirmPort`（混合交互模式：同步短等待 + 超时返回确认链接与票据）、`McpElicitationConfirmPort`（支持 `elicitation.form` 时内联确认，否则按配置降级或严格拒绝）、`McpWorkspacePort`（显式 `--workspace` / MCP `roots` / fallback `cwd`）与 `CliAndWebAuthUiPort`（方案 C）。
 - 单进程 MCP Server 工厂 `createMmwMcpServer`（`ajv` 输入校验、标准 MCP `annotations`、会话身份自生成、`roots` 动态刷新与 stdio 退出清理）、独立装配工厂 `createStandaloneServer`（始终强制 `feishuEnabled`、`workspaceGuardEnabled`、`requireBrokerWrites`）与 `mmw-tools` CLI（`login` / `logout` / `status` / `serve`）。
 - 完成 `LoopbackWebService`、混合确认端口、elicitation 端口、真实 `InMemoryTransport` MCP 端到端与 CLI 登录/状态/退出测试套件。
+
+### 阶段 3 已完成（2026-12-28）
+
+- 共享 Skill 收口：将 `race-ops-ops/SKILL.md` 迁至根 [`skills/race-ops-ops/SKILL.md`](../skills/race-ops-ops/SKILL.md)（Git 中唯一一份 tracked markdown），由 `dsh-mmw-tools/scripts/build-host.mjs` 构建期生成 `dsh-mmw-tools/lib/bundled-skills.js` 供 DSH 注册。
+- DSH 瘦身为薄适配层：`dsh-mmw-tools/` 改为进程内直调 `@mmw-devs/mmw-tools-core`（不再 spawn 内部 MCP 子进程、移除 `@modelcontextprotocol/sdk` 运行时依赖、删除整个 `dsh-mmw-tools/mcp-server/` 与 `src/` 中的重复核心模块），并由 `build-host.mjs` 将 `packages/core/dist` 打入 `lib/core/`，保持 `#path:/dsh-mmw-tools` 零构建自包含安装。
+- 回归测试迁移：将原 `mcp-server/tests/` 中的纯业务逻辑测试（`guard`、`pr-preview`、`contract-gate`、`repo-status`、`broker-read`、`pr-gh-free`）迁入 `packages/core/tests/`。
+- 单一版本与命名守卫：扩展 `dsh-mmw-tools/scripts/check-namespace-consistency.mjs`，在 CI 中强制校验根 `package.json`、`packages/core`、`CORE_VERSION`、`packages/mcp-runtime` 与 `dsh-mmw-tools` 版本一致。
+- CI 与文档地图更新：[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 已接入 `packages/core` 与 `packages/mcp-runtime` 构建测试，移除已删除的 `mcp-server` 子项目步骤；[`scripts/doc-map.json`](../scripts/doc-map.json) source globs 已迁移至新源码路径。
+
+### 仍未实现
+
+- 阶段 4：`adapters/codex/`、`adapters/antigravity/` 与 GitHub Release 工作流。

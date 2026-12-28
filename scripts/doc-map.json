@@ -103,10 +103,11 @@
       "status": "living",
       "defines": "runId 传播、审计事件与 trace 存储决策。",
       "sources": [
-        "dsh-mmw-tools/src/util/**",
+        "packages/core/src/util/**",
+        "packages/core/src/gate/**",
+        "packages/core/src/runtime/**",
         "dsh-mmw-tools/src/gate/**",
-        "dsh-mmw-tools/src/index.ts",
-        "dsh-mmw-tools/mcp-server/src/**"
+        "dsh-mmw-tools/src/index.ts"
       ]
     },
     {
@@ -133,8 +134,9 @@
       "defines": "授权层为何如此设计：决策、边界与已知缺口。",
       "sources": [
         "mmw-tools-auth/src/**",
+        "packages/core/src/auth/**",
+        "packages/core/src/gate/**",
         "dsh-mmw-tools/src/gate/**",
-        "dsh-mmw-tools/src/auth/**",
         "dsh-mmw-tools/src/index.ts"
       ]
     },
@@ -143,10 +145,11 @@
       "status": "target design",
       "defines": "auth、policy、transport 的目标状态机；不是已交付行为。",
       "sources": [
+        "packages/core/src/auth/**",
+        "packages/core/src/gate/**",
+        "packages/core/src/util/run-context.ts",
         "dsh-mmw-tools/src/gate/**",
-        "dsh-mmw-tools/src/auth/**",
-        "dsh-mmw-tools/src/index.ts",
-        "dsh-mmw-tools/src/util/run-context.ts"
+        "dsh-mmw-tools/src/index.ts"
       ]
     },
     {
@@ -213,7 +216,7 @@
       "defines": "谁负责保持 race-ops AGENTS.md 与 cordis.patch.yml 同步。",
       "sources": [
         "dsh-mmw-tools/cordis.patch.yml",
-        "dsh-mmw-tools/src/agents-md-check.ts"
+        "packages/core/src/repo/agents-md-check.ts"
       ]
     },
     {
@@ -252,13 +255,14 @@
       "sources": [
         "dsh-mmw-tools/package.json",
         "dsh-mmw-tools/tests/**",
-        "dsh-mmw-tools/mcp-server/tests/**"
+        "packages/core/tests/**",
+        "packages/mcp-runtime/tests/**"
       ]
     },
     {
-      "path": "dsh-mmw-tools/skills/race-ops-ops/SKILL.md",
+      "path": "skills/race-ops-ops/SKILL.md",
       "status": "living",
-      "defines": "race-ops-ops skill 的操作说明。",
+      "defines": "race-ops-ops 共享 skill 的操作说明（单一源，打包给各平台）。",
       "sources": []
     },
     {
@@ -292,6 +296,8 @@
       "sources": [
         "contracts/tools.json",
         "scripts/check-contracts.mjs",
+        "packages/core/src/contract/**",
+        "packages/core/src/gate/**",
         "dsh-mmw-tools/src/gate/**",
         "dsh-mmw-tools/src/index.ts"
       ]

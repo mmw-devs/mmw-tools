@@ -27,18 +27,13 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const BUNDLE_DIST = path.join(ROOT, "lib", "index.js");
-const MCP_DIST = path.join(ROOT, "mcp-server", "dist", "index.js");
 
 if (!existsSync(BUNDLE_DIST)) {
   console.error("Run `pnpm build` first.");
   process.exit(2);
 }
-if (!existsSync(MCP_DIST)) {
-  console.error("Run `pnpm --filter mcp-server build` first.");
-  process.exit(2);
-}
 
-const { apply, name: pluginId, mcpBindingEnv, normalizeBinding, mcpServerEntryPath } = await import(
+const { apply, name: pluginId, buildRepoEntries, normalizeBinding, repoToolConfigFor } = await import(
   pathToFileURL(BUNDLE_DIST).href
 );
 
@@ -187,7 +182,7 @@ console.log("\n--- Test 1: high-level agent tools ---");
   ]) {
     eq(names.includes(gone), false, `${gone} is not exposed to the agent`);
   }
-  eq(names.length, 3, "exactly 3 high-level tools registered");
+  eq(names.length, 15, "all 15 contract tools registered synchronously (3 control + 12 repo/PR)");
   truthy(names.includes("mcp__mmw-tools__select_repo"), "select_repo is registered");
 }
 
@@ -272,67 +267,44 @@ console.log("\n--- Test 5: idempotence ---");
 }
 
 /* ============================================================== */
-/*  Test 6: MCP spawn + tools re-publish (sandbox-aware)          */
+/*  Test 6: in-process repo/PR tools registered synchronously       */
 /* ============================================================== */
 
-console.log("\n--- Test 6: MCP spawn + tools re-publish ---");
+console.log("\n--- Test 6: in-process repo/PR tools ---");
 
 {
   const ctx = makeCtx();
   apply(ctx, TEST_CONFIG);
-  // The MCP spawn is async. `select_repo` is registered locally but also
-  // uses the mcp__mmw-tools__ prefix, so exclude it when counting the
-  // child's tools. Windows CI needs a generous cold-start window: node
-  // plus the MCP SDK can take well over one second there.
-  const isMcpTool = (t) => t.name.startsWith("mcp__") && t.name !== "mcp__mmw-tools__select_repo";
-  const mcpNames = () => ctx.captured.toolDefs.filter(isMcpTool);
-  const deadline = Date.now() + 10_000;
-  while (mcpNames().length === 0 && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  const registered = mcpNames();
-  if (registered.length === 0) {
-    // In this sandbox, child_process.spawn fails (EPERM). The bundle
-    // catches the failure and logs to ctx.logger.error. Anything else
-    // (crash, bad env, timeout) must fail the test rather than hide.
-    const errors = ctx.captured.logLines.error;
-    const spawnBlocked = errors.some((e) => /EPERM|EACCES|sandbox|spawn/i.test(e));
-    if (spawnBlocked) {
-      console.log("  SKIP  MCP spawn blocked by sandbox (no MCP tools after 10s)");
-      pass++; // count as pass
-    } else {
-      bad("MCP tools registered", `none after 10s; errors: ${errors.join(" | ") || "(none)"}`);
-    }
-  } else {
-    truthy(true, `${registered.length} MCP tools registered`);
-    const expected = [
-      "mcp__mmw-tools__repo_status",
-      "mcp__mmw-tools__repo_clone",
-      "mcp__mmw-tools__repo_pull",
-      "mcp__mmw-tools__repo_read",
-      "mcp__mmw-tools__repo_search",
-      "mcp__mmw-tools__repo_edit",
-      "mcp__mmw-tools__pr_create",
-      "mcp__mmw-tools__pr_list",
-    ];
-    const names = new Set(registered.map((t) => t.name));
-    for (const e of expected) {
-      truthy(names.has(e), `${e} registered`);
-    }
+  const isRepoTool = (t) => t.name.startsWith("mcp__") && t.name !== "mcp__mmw-tools__select_repo";
+  const registered = ctx.captured.toolDefs.filter(isRepoTool);
+  eq(registered.length, 12, "12 in-process repo/PR tools registered");
+  const expected = [
+    "mcp__mmw-tools__repo_status",
+    "mcp__mmw-tools__repo_clone",
+    "mcp__mmw-tools__repo_pull",
+    "mcp__mmw-tools__repo_read",
+    "mcp__mmw-tools__repo_search",
+    "mcp__mmw-tools__repo_edit",
+    "mcp__mmw-tools__pr_create",
+    "mcp__mmw-tools__pr_close",
+    "mcp__mmw-tools__pr_list",
+    "mcp__mmw-tools__pr_preview",
+    "mcp__mmw-tools__pr_review",
+    "mcp__mmw-tools__pr_merge",
+  ];
+  const names = new Set(registered.map((t) => t.name));
+  for (const e of expected) {
+    truthy(names.has(e), `${e} registered`);
   }
 }
 
 /* ============================================================== */
-/*  Test 7: binding → MCP environment (no spawn needed)            */
+/*  Test 7: binding → in-process RepoToolConfig                     */
 /* ============================================================== */
 
-console.log("\n--- Test 7: repoBinding is injected into the MCP child env ---");
+console.log("\n--- Test 7: repoBinding maps to in-process RepoToolConfig ---");
 
 {
-  // Regression: the host used to spawn the MCP child with only the
-  // inherited environment, so GHOST_WORKING_DIR and GHOST_REPO_OWNER
-  // were empty and every tool failed on first real use. Asserting the
-  // env seam directly keeps this covered even where spawn is blocked.
   const binding = normalizeBinding({
     owner: "mmw-devs",
     name: "ffxiv-race-ops",
@@ -347,62 +319,24 @@ console.log("\n--- Test 7: repoBinding is injected into the MCP child env ---");
   eq(binding.preflight.cmd, "npm run validate", "normalize keeps preflight cmd");
   eq(binding.bootstrap.cmd, "npm ci", "normalize keeps bootstrap cmd");
 
-  const env = mcpBindingEnv(binding, "/work/ffxiv-race-ops");
-  eq(env.GHOST_WORKING_DIR, "/work/ffxiv-race-ops", "GHOST_WORKING_DIR injected");
-  eq(env.GHOST_REPO_OWNER, "mmw-devs", "GHOST_REPO_OWNER injected");
-  eq(env.GHOST_REPO_NAME, "ffxiv-race-ops", "GHOST_REPO_NAME injected");
-  eq(
-    env.GHOST_REPO_URL,
-    "https://github.com/mmw-devs/ffxiv-race-ops.git",
-    "GHOST_REPO_URL derived from the binding"
-  );
-  eq(env.GHOST_BRANCH_PREFIX, "content/", "GHOST_BRANCH_PREFIX injected");
-  eq(env.GHOST_ALLOWLIST, "public/data.json", "GHOST_ALLOWLIST injected");
-  eq(env.GHOST_PREFLIGHT_CMD, "npm run validate", "GHOST_PREFLIGHT_CMD injected");
-  eq(env.GHOST_BOOTSTRAP_CMD, "npm ci", "GHOST_BOOTSTRAP_CMD injected");
-  truthy(
-    typeof env.GHOST_TOKEN_FILE === "string" && env.GHOST_TOKEN_FILE.length > 0,
-    "GHOST_TOKEN_FILE points at the token store (not a token value)"
-  );
-  truthy(
-    env.GHOST_TOKEN === undefined,
-    "no access token is copied into the child environment"
-  );
+  const entries = buildRepoEntries(binding, "/work/ffxiv-race-ops", []);
+  const cfg = repoToolConfigFor(entries[0], "https://broker.example.test", "/tmp/write-auth.json");
+  eq(cfg.workingDir, "/work/ffxiv-race-ops", "workingDir preserved");
+  eq(cfg.repoOwner, "mmw-devs", "repoOwner preserved");
+  eq(cfg.repoName, "ffxiv-race-ops", "repoName preserved");
+  eq(cfg.repoUrl, "https://github.com/mmw-devs/ffxiv-race-ops.git", "repoUrl derived");
+  eq(cfg.branchPrefix, "content/", "branchPrefix preserved");
+  eq(cfg.allowlistPaths[0], "public/data.json", "allowlistPaths preserved");
+  eq(cfg.preflight.cmd, "npm run validate", "preflight cmd preserved");
+  eq(cfg.bootstrap.cmd, "npm ci", "bootstrap cmd preserved");
+  eq(cfg.brokerUrl, "https://broker.example.test", "brokerUrl preserved");
 
-  // Defaults must not leave the child with empty binding fields.
   const bare = normalizeBinding({ owner: "o", name: "n" });
   eq(bare.baseBranch, "main", "default baseBranch");
   eq(bare.branchPrefix, "content/", "default branchPrefix");
   eq(bare.preflight.cmd, "npm run validate", "default preflight cmd");
   eq(bare.bootstrap.cmd, "", "no bootstrap unless configured");
   truthy(bare.denylistPaths.includes("AGENTS.md"), "default denylist protects AGENTS.md");
-
-  const bareEnv = mcpBindingEnv(bare, "/w");
-  eq(bareEnv.GHOST_BOOTSTRAP_CMD, undefined, "bootstrap vars omitted when unset");
-}
-
-/* ============================================================== */
-/*  Test 8: the MCP entry path is spawnable on this platform        */
-/* ============================================================== */
-console.log("\n--- Test 8: MCP entry path ---");
-{
-  // Regression: `.pathname` on a file: URL yields "/C:/..." on Windows,
-  // which spawn() cannot resolve - the MCP child never started and the
-  // agent had no repository tools, while everything else looked healthy.
-  const entry = mcpServerEntryPath(pathToFileURL(BUNDLE_DIST).href);
-  truthy(entry.includes("mcp-server"), "entry points into mcp-server");
-  truthy(entry.endsWith("index.js"), "entry names index.js");
-  if (process.platform === "win32") {
-    // Windows spawn() needs a drive-letter path, not the "/C:/..." form
-    // produced by URL.pathname.
-    truthy(
-      !entry.startsWith("/"),
-      `entry has no leading slash (got ${JSON.stringify(entry.slice(0, 24))})`
-    );
-    truthy(/^[A-Za-z]:[\\/]/.test(entry), "entry is a drive-letter path on Windows");
-  } else {
-    truthy(entry.startsWith("/"), "entry is an absolute POSIX path");
-  }
 }
 
 console.log(`\n${pass} pass, ${fail} fail`);

@@ -4,9 +4,10 @@ Status: living
 
 This document describes what the system records today and why the trace store is
 deliberately small. It does not list every event field; the field list lives next
-to the code in [`src/util/run-context.ts`](../dsh-mmw-tools/src/util/run-context.ts),
-[`src/gate/gate.ts`](../dsh-mmw-tools/src/gate/gate.ts) and
-[`src/util/audit.ts`](../dsh-mmw-tools/src/util/audit.ts).
+to the code in [`packages/core/src/util/run-context.ts`](../packages/core/src/util/run-context.ts),
+[`packages/core/src/gate/policy-gate.ts`](../packages/core/src/gate/policy-gate.ts),
+[`packages/core/src/util/audit.ts`](../packages/core/src/util/audit.ts) and
+[`dsh-mmw-tools/src/gate/gate.ts`](../dsh-mmw-tools/src/gate/gate.ts).
 
 ## One id per governed call
 
@@ -16,15 +17,14 @@ A **run id** is created when the gate is about to decide a call to an
 1. **In process** — an `AsyncLocalStorage` context surrounds the policy check and
    the tool's `next()`, so anything executed inside the call can ask for the
    current id without threading a parameter through every function.
-2. **Into the MCP child** — the plugin adds `_meta.mmwRunId` to the `tools/call`
-   request; since the multi-repo change it also adds `_meta.mmwRepo` with the
-   session's selected `owner/name`. The MCP server validates the shape, resolves
-   that repository's config, and appends ` [runId]` to error results and stderr
-   lines, which is what makes a failing tool call traceable to the decision that
-   allowed it and to the workspace it touched. This does not depend on which
-   GitHub path a PR tool uses: refusals from the broker proxy and from the
-   standalone REST fallback are both `GithubRefusedError` results and carry the
-   same `[runId]` suffix.
+2. **Into the tool execution path** — DSH now executes repository and PR tools
+   in-process via `packages/core` (bundled into `lib/core/`), so the same
+   `runId` stays in `AsyncLocalStorage` and is appended as ` [runId]` on refusal
+   errors without crossing an internal MCP subprocess boundary. Standalone MCP
+   runtimes (`packages/mcp-runtime`) generate one `runId` per call inside
+   `MmwRuntime.execute`. Refusals from the broker proxy and from the standalone
+   REST fallback are both `GithubRefusedError` results carrying the same
+   `[runId]` suffix.
 3. **Into the local audit log** — the gate emits one `gate_decision` event per
    decision (`allow`, `deny` or `ask`), including the id, the public tool name and
    a short reason. Since the O1.2 change, a denial reason starts with its stable

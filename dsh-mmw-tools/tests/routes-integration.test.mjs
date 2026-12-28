@@ -19,10 +19,9 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const BUNDLE_DIST = path.join(ROOT, "lib", "index.js");
-const MCP_DIST = path.join(ROOT, "mcp-server", "dist", "index.js");
 
-if (!existsSync(BUNDLE_DIST) || !existsSync(MCP_DIST)) {
-  console.error("Run `pnpm build` and `pnpm --filter mcp-server build` first.");
+if (!existsSync(BUNDLE_DIST)) {
+  console.error("Run `pnpm build` first.");
   process.exit(2);
 }
 

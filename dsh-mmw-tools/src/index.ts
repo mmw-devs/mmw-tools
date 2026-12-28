@@ -1,82 +1,79 @@
 /**
- * dsh-mmw-tools — bundle entry.
+ * dsh-mmw-tools — thin DSH Cordis adapter over in-process `@mmw-devs/mmw-tools-core`.
  *
- * Layered architecture:
- *   src/const.ts          → identifier constants (PLUGIN_ID etc.)
- *   src/agents-md-check.ts → AGENTS.md drift fingerprint
- *   src/auth/token-store.ts → ~/.dsh/dsh-mmw-tools.json (mode 0600)
- *   src/auth/device-flow.ts → Device Flow state machine + GitHub HTTP
- *   src/routes.ts          → loopback HTTP routes
- *   src/index.ts (this)   → cordis apply(): glues everything together
- *
- * Visible agent-facing surfaces:
- *   1. mmw_tools_status                       — high-level state report
- *   2. (removed) the four engineer_oauth_* tools — sign-in is a human
- *      action performed in the panel, never by the agent
- *                                          — drive OAuth lifecycle
- *   3. mcp__mmw-tools__*                — auto-discovered MCP tools
- *
- * Runtime guards:
- *   - AGENTS.md drift detection on bundle apply
- *   - Watchdog timer that calls flow.ensureFresh() before access_token
- *     expires (every 60s check; refresh when within 5 min of expiry)
+ * No internal MCP subprocess is spawned: repository and PR tools execute
+ * directly in-process while preserving DSH's native settings panel,
+ * `tools/pre-execute` workspace/policy/ask gates, system prompt section, and
+ * skill registry integration.
  */
 import { defineTool } from "@deepseek-ai/dsh-tools";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import {
-  CallToolResultSchema,
-  ListToolsResultSchema,
-} from "@modelcontextprotocol/sdk/types.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { existsSync } from "node:fs";
 import path from "node:path";
-import { homedir } from "node:os";
-import { fileURLToPath } from "node:url";
-import { readdirSync, readFileSync } from "node:fs";
 import {
-  PLUGIN_ID,
-  PLUGIN_DISPLAY_NAME,
-  PLUGIN_NAMESPACE,
-  CORDIS_INJECT,
-  SYSTEM_PROMPT_SECTION_ORDER,
-  mcpServerEntryPath,
-} from "./const.js";
-import { checkAgentsMd, fetchAgentsMd, type RepoBindingLike } from "./agents-md-check.js";
-import { BrokerAuth, installationTokenPath, writeAuthPath } from "./auth/broker-auth.js";
-import { FeishuAuth } from "./auth/feishu-auth.js";
-import { PolicyGate, installToolGate } from "./gate/gate.js";
-import { RepoRegistry, repoKey, type RepoEntry } from "./gate/repo-registry.js";
-import {
+  BrokerAuth,
+  DEFAULT_AUTH_SERVICE_URL,
+  DEFAULT_BROKER_URL,
+  DEFAULT_DENYLIST,
+  FeishuAuth,
+  GithubRefusedError,
+  MAX_BYTES as MAX_AUDIT_BYTES,
+  RepoRegistry,
+  auditPath,
+  checkAgentsMd,
+  createAuditLogger,
+  createRedactingLogger,
+  currentRunId,
+  engineerRun,
+  fetchAgentsMd,
+  installationTokenPath,
+  listToolDescriptors,
+  newRunId,
+  prClose,
+  prCreate,
+  prList,
+  prMerge,
+  prPreview,
+  prReview,
   readRepoRegistryCache,
+  redactTokens,
+  repoClone,
+  repoEdit,
+  repoInstallationTokenPath,
+  repoKey,
+  repoPull,
+  repoRead,
+  repoRegistryCachePath,
+  repoSearch,
+  repoStatus,
+  resolveWorkspaceMode,
+  writeAuthPath,
   writeRepoRegistryCache,
   type CachedRepo,
-} from "./gate/repo-cache.js";
+  type RepoBindingLike,
+  type RepoEntry,
+  type RepoToolConfig,
+  type ToolDescriptor,
+  type WorkspaceSnapshot,
+} from "@mmw-devs/mmw-tools-core";
+
+import { BUNDLED_SKILLS } from "./bundled-skills.js";
+import {
+  CORDIS_INJECT,
+  PLUGIN_DISPLAY_NAME,
+  PLUGIN_ID,
+  SYSTEM_PROMPT_SECTION_ORDER,
+  dshDataDir,
+} from "./const.js";
+import { PolicyGate, installToolGate } from "./gate/gate.js";
 import {
   installWorkspaceGuard,
   readSessionWorkingDirectory,
   type UnavailablePolicy,
 } from "./gate/workspace-guard.js";
-import {
-  resolveWorkspaceMode,
-  type WorkspaceSnapshot,
-} from "./gate/workspace-mode.js";
-import { makeRoutes, API } from "./routes.js";
-import { createAuditLogger, createRedactingLogger, auditPath, MAX_BYTES as MAX_AUDIT_BYTES } from "./util/audit.js";
-import { currentRunId, newRunId } from "./util/run-context.js";
+import { API, makeRoutes } from "./routes.js";
 
-/** Where MCP server lives — exposed for tests / docs. */
-export const pathToConnect = mcpServerEntryPath(import.meta.url);
-
-/** Sanitize a raw MCP tool name into a model-facing DSH agent name. */
-/**
- * Convert an MCP tool's JSON Schema into DSH's flat ParameterSchemaSpec.
- *
- * DSH wants one entry per parameter with `required: true` inline, not a
- * JSON-Schema object root. Types are narrowed to the four it accepts;
- * `integer` becomes `number` and anything exotic becomes `object`, which
- * still lets the caller pass a structured value.
- */
+/** Convert JSON Schema into DSH's flat ParameterSchemaSpec. */
 function mcpParameters(inputSchema: unknown): Record<
   string,
   { type: string; description?: string; required?: boolean }
@@ -104,24 +101,14 @@ function mcpParameters(inputSchema: unknown): Record<
       ...(required.has(key) ? { required: true } : {}),
     };
   }
-
-  // A tool with no declared properties still needs a valid (empty) spec.
   return out;
 }
 
-/**
- * Expose the plugin's own skills through DSH's skill registry.
- *
- * `dsh-skill-filesystem` reads project/custom/user roots, none of which is
- * inside an installed plugin, so a plugin that ships a skill has to publish
- * it itself. The registry takes a provider with an async `list()`, and each
- * runtime skill needs only name / description / content - `invocation` and
- * `provider` default when omitted.
- *
- * Failures here are swallowed on purpose: a broken skill must never stop the
- * repository tools from working.
- */
-export function registerSkills(ctx: unknown, logger: { warn: (m: string) => void }): Array<() => void> {
+/** Publish the single-source skills bundled at build time via `build-host.mjs`. */
+export function registerSkills(
+  ctx: unknown,
+  logger: { warn: (m: string) => void }
+): Array<() => void> {
   const getSkills = serviceGetter(ctx, "skills");
   const skills = safeAccess(getSkills) as
     | { registerProvider?: (create: unknown) => () => void }
@@ -131,51 +118,11 @@ export function registerSkills(ctx: unknown, logger: { warn: (m: string) => void
     return [];
   }
 
-  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills");
-  let entries: string[] = [];
-  try {
-    entries = readdirSync(dir, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .map((d) => d.name);
-  } catch {
-    return [];
-  }
-
-  const loaded = entries
-    .map((name) => {
-      try {
-        const raw = readFileSync(path.join(dir, name, "SKILL.md"), "utf8");
-        const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(raw);
-        if (!match) return undefined;
-        const description = /^description:\s*(.+)$/m.exec(match[1])?.[1]?.trim();
-        const declared = /^name:\s*(.+)$/m.exec(match[1])?.[1]?.trim();
-        if (!description) return undefined;
-        return {
-          name: declared ?? name,
-          description,
-          content: match[2].trim(),
-        };
-      } catch {
-        return undefined;
-      }
-    })
-    .filter((s): s is { name: string; description: string; content: string } => s !== undefined);
-
-  if (loaded.length === 0) return [];
+  if (BUNDLED_SKILLS.length === 0) return [];
 
   const providerName = "mmw-tools";
-
-  // The registry validates two different shapes: `list()` returns candidates
-  // (name, description, source, rank, provider), and `get(candidate)` returns
-  // the definition that carries the body. Both need `source` as a string and
-  // `provider` equal to this provider's name.
-  // `invocation` must be resolved here. `isModelInvocable()` reads
-  // `skill.invocation.modelInvocable` with no fallback, and only the bundled
-  // runtime path fills the default in - a provider definition that omits it
-  // crashes the session on load.
   const invocation = { modelInvocable: true, userInvocable: true };
-
-  const definitions = loaded.map((entry) => ({
+  const definitions = BUNDLED_SKILLS.map((entry) => ({
     name: entry.name,
     description: entry.description,
     source: "plugin",
@@ -183,7 +130,6 @@ export function registerSkills(ctx: unknown, logger: { warn: (m: string) => void
     invocation,
     content: entry.content,
   }));
-
   const candidates = definitions.map((definition, index) => ({
     name: definition.name,
     description: definition.description,
@@ -212,120 +158,14 @@ export function registerSkills(ctx: unknown, logger: { warn: (m: string) => void
     return typeof dispose === "function" ? [dispose] : [];
   } catch (err) {
     logger.warn(
-      `mmw-tools: skill publishing failed: ${err instanceof Error ? err.message : String(err)}`
+      `mmw-tools: skill publishing failed: ${
+        err instanceof Error ? err.message : String(err)
+      }`
     );
     return [];
   }
 }
 
-function publicToolName(rawName: string): string {
-  const sanitized = rawName.replace(/[^A-Za-z0-9_-]/g, "_");
-  return PLUGIN_NAMESPACE + sanitized;
-}
-
-/** Extract text from an MCP `ContentBlock[]` for display. */
-function extractText(mcpContent: unknown, toolName: string): string {
-  if (!Array.isArray(mcpContent)) return `(${toolName} returned no content)`;
-  const parts: string[] = [];
-  for (const block of mcpContent) {
-    if (typeof block !== "object" || block === null) continue;
-    const b = block as Record<string, unknown>;
-    if (b.type === "text" && typeof b.text === "string") parts.push(b.text);
-  }
-  return parts.join("\n") || `(${toolName} returned no text content)`;
-}
-
-/** Skeleton env: extended PATH so the child can find `node`. */
-function extendedEnv(): Record<string, string> {
-  const segments = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  const seen = new Set(segments);
-  const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
-  for (const d of [
-    "/usr/local/bin",
-    "/opt/homebrew/bin",
-    "/usr/bin",
-    "/bin",
-    path.join(home, ".local", "bin"),
-  ]) {
-    if (seen.has(d) || !existsSync(d)) continue;
-    seen.add(d);
-    segments.push(d);
-  }
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (typeof v === "string") env[k] = v;
-  }
-  env.PATH = segments.join(path.delimiter);
-  return env;
-}
-
-/**
- * Translate the plugin's `repoBinding` into the environment the MCP
- * child reads.
- *
- * Without this the child saw only the inherited environment, so
- * `GHOST_WORKING_DIR` and `GHOST_REPO_OWNER` were empty and every tool
- * failed on first real use. The token is passed as a *path*
- * (`GHOST_TOKEN_FILE`) rather than a value: access tokens expire in 8
- * hours while the child lives as long as DSH does, and the child reads
- * the store per call, so a host-side refresh is picked up without a
- * restart.
- */
-// Exported for tests: this is the seam that was broken (the child received
-// no binding at all), so it is asserted directly rather than only through a
-// real spawn, which not every sandbox permits.
-export function mcpBindingEnv(
-  binding: NormalizedBinding,
-  workingDir: string,
-  brokerUrl = "",
-  entries?: RepoEntry[]
-): Record<string, string> {
-  const env: Record<string, string> = {
-    GHOST_WORKING_DIR: workingDir,
-    GHOST_REPO_URL: `https://github.com/${binding.owner}/${binding.name}.git`,
-    GHOST_REPO_OWNER: binding.owner,
-    GHOST_REPO_NAME: binding.name,
-    GHOST_BASE_BRANCH: binding.baseBranch,
-    GHOST_BRANCH_PREFIX: binding.branchPrefix,
-    GHOST_ALLOWLIST: binding.allowlistPaths.join(","),
-    GHOST_DENYLIST: binding.denylistPaths.join(","),
-    GHOST_PREFLIGHT_CMD: binding.preflight.cmd,
-    GHOST_PREFLIGHT_TIMEOUT: String(binding.preflight.timeoutSeconds),
-    GHOST_TOKEN_FILE: installationTokenPath(),
-    // The child reads this per call. It carries the identity credential for
-    // broker-proxied writes, not a GitHub installation token.
-    MMW_WRITE_AUTH_FILE: writeAuthPath(),
-  };
-  if (brokerUrl) env.MMW_BROKER_URL = brokerUrl;
-  if (binding.bootstrap.cmd.length > 0) {
-    env.GHOST_BOOTSTRAP_CMD = binding.bootstrap.cmd;
-    env.GHOST_BOOTSTRAP_WHEN_MISSING = binding.bootstrap.whenMissing;
-    env.GHOST_BOOTSTRAP_TIMEOUT = String(binding.bootstrap.timeoutSeconds);
-  }
-  // The MCP child has no session state; it resolves the repository the gate
-  // already picked from this table, keyed by `owner/name`.
-  if (entries && entries.length > 0) {
-    env.MMW_REPOS = JSON.stringify(
-      entries.map((entry) => ({
-        key: entry.key,
-        owner: entry.owner,
-        name: entry.name,
-        repoUrl: entry.repoUrl,
-        workingDir: entry.workingDir,
-        tokenFile: entry.tokenFile,
-        baseBranch: entry.baseBranch,
-        branchPrefix: entry.branchPrefix,
-        allowlist: entry.allowlistPaths,
-        denylist: entry.denylistPaths,
-        preflight: entry.preflight,
-        bootstrap: entry.bootstrap,
-      }))
-    );
-  }
-  return env;
-}
-
-/** The plugin's `repoBinding`, with every field defaulted once. */
 export interface NormalizedBinding {
   owner: string;
   name: string;
@@ -337,29 +177,6 @@ export interface NormalizedBinding {
   bootstrap: { cmd: string; whenMissing: string; timeoutSeconds: number };
 }
 
-const DEFAULT_DENYLIST = [
-  ".github/workflows/**",
-  "schema/**",
-  "scripts/**",
-  "constants.js",
-  "AGENTS.md",
-  "README.md",
-  ".pi/**",
-  "dist/**",
-];
-
-/**
- * Where `repo_clone` puts the checkout.
- *
- * Explicit config wins, then the deployment override (`GHOST_WORKING_DIR`),
- * then a per-user default under `~/.dsh/workspaces/<owner>/<name>`.
- *
- * The default is what makes the package portable: the previous shipped
- * `cordis.patch.yml` pinned this to one developer's Windows path, so anyone
- * else installing the plugin would have written into a directory that does
- * not exist on their machine. It is derived from the binding rather than
- * hard-coded so the same build works for every checkout.
- */
 export function resolveWorkingDir(
   configWorkingDir: string | undefined,
   binding: Pick<NormalizedBinding, "owner" | "name">,
@@ -369,30 +186,46 @@ export function resolveWorkingDir(
   if (env.GHOST_WORKING_DIR && env.GHOST_WORKING_DIR.length > 0) {
     return env.GHOST_WORKING_DIR;
   }
-  return path.join(homedir(), ".dsh", "workspaces", binding.owner, binding.name);
+  return path.join(dshDataDir(), "workspaces", binding.owner, binding.name);
 }
 
-/** Per-repository token file; the default keeps the historical path. */
-function repoTokensPath(key: string): string {
-  const slug = key.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return path.join(
-    path.dirname(installationTokenPath()),
-    `dsh-mmw-tools-installation-${slug}.json`
-  );
+export function normalizeBinding(raw: Record<string, unknown>): NormalizedBinding {
+  const str = (v: unknown, fallback: string) =>
+    typeof v === "string" && v.length > 0 ? v : fallback;
+  const list = (v: unknown) =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
+  const preflightRaw = (raw.preflight ?? {}) as Record<string, unknown>;
+  const bootRaw = (raw.bootstrap ?? {}) as Record<string, unknown>;
+
+  return {
+    owner: str(raw.owner, ""),
+    name: str(raw.name, ""),
+    baseBranch: str(raw.baseBranch, "main"),
+    branchPrefix: str(raw.branchPrefix, "content/"),
+    allowlistPaths: list(raw.allowlistPaths),
+    denylistPaths:
+      list(raw.denylistPaths).length > 0 ? list(raw.denylistPaths) : [...DEFAULT_DENYLIST],
+    preflight: {
+      cmd: str(preflightRaw.cmd, "npm run validate"),
+      timeoutSeconds:
+        typeof preflightRaw.timeoutSeconds === "number" ? preflightRaw.timeoutSeconds : 60,
+    },
+    bootstrap: {
+      cmd: str(bootRaw.cmd, ""),
+      whenMissing: str(bootRaw.whenMissing, "node_modules"),
+      timeoutSeconds:
+        typeof bootRaw.timeoutSeconds === "number" ? bootRaw.timeoutSeconds : 300,
+    },
+  };
 }
 
-/**
- * The default binding plus every `repos` entry becomes the known set.
- *
- * Tool names do not carry repositories, so this set is the entire allow-list
- * `select_repo` can choose from. Unknown repositories are refused instead of
- * being silently routed to the default.
- */
 export function buildRepoEntries(
   binding: NormalizedBinding,
   workingDir: string,
   extras: unknown
 ): RepoEntry[] {
+  const dataDir = dshDataDir();
   const entries: RepoEntry[] = [
     {
       key: repoKey(binding.owner, binding.name),
@@ -403,7 +236,7 @@ export function buildRepoEntries(
       allowlistPaths: binding.allowlistPaths,
       denylistPaths: binding.denylistPaths,
       workingDir,
-      tokenFile: installationTokenPath(),
+      tokenFile: installationTokenPath(dataDir),
       repoUrl: `https://github.com/${binding.owner}/${binding.name}.git`,
       preflight: binding.preflight,
       bootstrap: binding.bootstrap,
@@ -417,8 +250,7 @@ export function buildRepoEntries(
     if (!extra.owner || !extra.name) continue;
     const key = repoKey(extra.owner, extra.name);
     if (entries.some((entry) => entry.key === key)) continue;
-    const configuredDir =
-      typeof record.workingDir === "string" ? record.workingDir.trim() : "";
+    const configuredDir = typeof record.workingDir === "string" ? record.workingDir.trim() : "";
     entries.push({
       key,
       owner: extra.owner,
@@ -430,8 +262,8 @@ export function buildRepoEntries(
       workingDir:
         configuredDir.length > 0
           ? configuredDir
-          : path.join(homedir(), ".dsh", "workspaces", extra.owner, extra.name),
-      tokenFile: repoTokensPath(key),
+          : path.join(dataDir, "workspaces", extra.owner, extra.name),
+      tokenFile: repoInstallationTokenPath(key, dataDir),
       repoUrl: `https://github.com/${extra.owner}/${extra.name}.git`,
       preflight: extra.preflight,
       bootstrap: extra.bootstrap,
@@ -440,15 +272,8 @@ export function buildRepoEntries(
   return entries;
 }
 
-/**
- * Overlay auth-core registry values on the profile's local entries.
- *
- * The registry owns repository coordinates and write rules; the profile owns
- * machine-local details (working directory, token file, preflight). A repo
- * that is registered but absent from the profile gets neutral local defaults,
- * so a registry update does not require editing cordis first.
- */
 export function mergeRepoCacheEntries(configured: RepoEntry[], cached: CachedRepo[]): RepoEntry[] {
+  const dataDir = dshDataDir();
   const local = new Map(configured.map((entry) => [entry.key, entry]));
   return cached.map((repo) => {
     const base = local.get(repo.key);
@@ -461,22 +286,16 @@ export function mergeRepoCacheEntries(configured: RepoEntry[], cached: CachedRep
       allowlistPaths: [...repo.allowlistPaths],
       denylistPaths: [...repo.denylistPaths],
       workingDir:
-        base?.workingDir ?? path.join(homedir(), ".dsh", "workspaces", repo.owner, repo.name),
-      tokenFile: base?.tokenFile ?? repoTokensPath(repo.key),
+        base?.workingDir ?? path.join(dataDir, "workspaces", repo.owner, repo.name),
+      tokenFile: base?.tokenFile ?? repoInstallationTokenPath(repo.key, dataDir),
       repoUrl: base?.repoUrl ?? `https://github.com/${repo.owner}/${repo.name}.git`,
       preflight: base?.preflight ?? { cmd: "", timeoutSeconds: 300 },
       bootstrap: base?.bootstrap ?? { cmd: "", whenMissing: "", timeoutSeconds: 600 },
+      ...(repo.prDefaultDraft !== undefined ? { prDefaultDraft: repo.prDefaultDraft } : {}),
     };
   });
 }
 
-/**
- * Apply an auth-core registry refresh to the plugin's single in-memory table.
- *
- * The registry is the only source of repository availability. Replace the
- * current entries before any later lookup (selection, workspace mode, auth)
- * happens, so no caller can observe an old table beside a refreshed one.
- */
 export function refreshRepoRegistry(
   registry: RepoRegistry,
   tableRepos: CachedRepo[],
@@ -492,10 +311,6 @@ export function refreshRepoRegistry(
   return entries;
 }
 
-/**
- * Resolve a repository's auth client from the same current registry table.
- * This is the only lookup path used by select_repo and token minting.
- */
 export function createRepoAuthResolver<T>(
   registry: RepoRegistry,
   cache: Map<string, T>,
@@ -512,39 +327,141 @@ export function createRepoAuthResolver<T>(
   };
 }
 
-export function normalizeBinding(raw: Record<string, unknown>): NormalizedBinding {  const str = (v: unknown, fallback: string) =>
-    typeof v === "string" && v.length > 0 ? v : fallback;
-  const list = (v: unknown) =>
-    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+function readTokenFromFile(file: string): string | null {
+  if (!file) return null;
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { accessToken?: unknown };
+    return typeof raw.accessToken === "string" && raw.accessToken.length > 0
+      ? raw.accessToken
+      : null;
+  } catch {
+    return null;
+  }
+}
 
-  const preflightRaw = (raw.preflight ?? {}) as Record<string, unknown>;
-  const bootRaw = (raw.bootstrap ?? {}) as Record<string, unknown>;
-
+/** Build the in-process `RepoToolConfig` for a selected repository entry. */
+export function repoToolConfigFor(
+  entry: RepoEntry,
+  brokerUrl: string,
+  writeFile = writeAuthPath(dshDataDir())
+): RepoToolConfig {
   return {
-    owner: str(raw.owner, ""),
-    name: str(raw.name, ""),
-    baseBranch: str(raw.baseBranch, "main"),
-    branchPrefix: str(raw.branchPrefix, "content/"),
-    allowlistPaths: list(raw.allowlistPaths),
-    denylistPaths: list(raw.denylistPaths).length > 0 ? list(raw.denylistPaths) : DEFAULT_DENYLIST,
-    preflight: {
-      cmd: str(preflightRaw.cmd, "npm run validate"),
-      timeoutSeconds:
-        typeof preflightRaw.timeoutSeconds === "number" ? preflightRaw.timeoutSeconds : 60,
-    },
-    bootstrap: {
-      cmd: str(bootRaw.cmd, ""),
-      whenMissing: str(bootRaw.whenMissing, "node_modules"),
-      timeoutSeconds:
-        typeof bootRaw.timeoutSeconds === "number" ? bootRaw.timeoutSeconds : 300,
-    },
+    repo: entry.key,
+    workingDir: entry.workingDir,
+    repoUrl: entry.repoUrl,
+    repoOwner: entry.owner,
+    repoName: entry.name,
+    baseBranch: entry.baseBranch,
+    branchPrefix: entry.branchPrefix,
+    allowlistPaths: entry.allowlistPaths,
+    denylistPaths: entry.denylistPaths,
+    preflight: entry.preflight,
+    bootstrap: entry.bootstrap,
+    githubToken: readTokenFromFile(entry.tokenFile) ?? process.env.GHOST_TOKEN ?? null,
+    brokerUrl,
+    writeAuthFile: writeFile,
   };
 }
 
+async function invokeRepoTool(
+  desc: ToolDescriptor,
+  args: Record<string, unknown>,
+  cfg: RepoToolConfig
+): Promise<unknown> {
+  switch (desc.fullId) {
+    case "race-ops.repo_status":
+      return repoStatus({}, cfg);
+    case "race-ops.repo_clone":
+      return repoClone({ force: args.force as boolean | undefined }, cfg);
+    case "race-ops.repo_pull":
+      return repoPull(
+        {
+          branch: args.branch as string | undefined,
+          rebase: args.rebase as boolean | undefined,
+        },
+        cfg
+      );
+    case "race-ops.repo_read":
+      return repoRead(
+        {
+          path: args.path as string,
+          max_bytes: args.max_bytes as number | undefined,
+        },
+        cfg
+      );
+    case "race-ops.repo_search":
+      return repoSearch(
+        {
+          query: args.query as string,
+          glob: args.glob as string | undefined,
+          max_results: args.max_results as number | undefined,
+        },
+        cfg
+      );
+    case "race-ops.repo_edit":
+      return repoEdit(
+        {
+          branch: args.branch as string,
+          edits: args.edits as Parameters<typeof repoEdit>[0]["edits"],
+          commit_message: args.commit_message as string,
+        },
+        cfg
+      );
+    case "race-ops.pr_create":
+      return prCreate(
+        {
+          head_branch: args.head_branch as string,
+          title: args.title as string,
+          body: args.body as string,
+          draft: args.draft as boolean | undefined,
+          base: args.base as string | undefined,
+        },
+        cfg
+      );
+    case "race-ops.pr_close":
+      return prClose({ pr_number: args.pr_number as number }, cfg);
+    case "race-ops.pr_list":
+      return prList(
+        {
+          state: args.state as "open" | "closed" | "all" | undefined,
+          base: args.base as string | undefined,
+        },
+        cfg
+      );
+    case "race-ops.pr_preview":
+      return prPreview(
+        {
+          pr_number: args.pr_number as number,
+          wait_seconds: args.wait_seconds as number | undefined,
+        },
+        cfg
+      );
+    case "race-ops.pr_review":
+      return prReview(
+        {
+          pr_number: args.pr_number as number,
+          verdict: args.verdict as "approve" | "request_changes",
+          message: args.message as string | undefined,
+        },
+        cfg
+      );
+    case "race-ops.pr_merge":
+      return prMerge(
+        {
+          pr_number: args.pr_number as number,
+          merge_method: args.merge_method as "merge" | "squash" | "rebase" | undefined,
+          commit_title: args.commit_title as string | undefined,
+        },
+        cfg
+      );
+    default:
+      throw new Error(`[mmw_contract_mismatch] 未实现的操作 ${desc.fullId}`);
+  }
+}
+
 /* ============================================================== */
-/*  Agent tools                                                    */
+/*  Agent tool schemas                                             */
 /* ============================================================== */
-const STATUS_PARAMS = {} as const;
 
 const STATUS_OUTPUT_SCHEMA = {
   type: "object" as const,
@@ -556,7 +473,6 @@ const STATUS_OUTPUT_SCHEMA = {
     repoOwner: { type: "string" as const },
     repoName: { type: "string" as const },
     baseBranch: { type: "string" as const },
-    mcpServerPath: { type: "string" as const },
     auth: {
       type: "object" as const,
       additionalProperties: false as const,
@@ -631,7 +547,7 @@ function makeStatusTool(deps: {
     name: "mmw_tools_status",
     description:
       "查看 dsh-mmw-tools 插件状态：broker 登录、token 状态、repo binding、AGENTS.md 漂移检查、当前授权阶段。不会泄露任何密钥。",
-    parameters: STATUS_PARAMS,
+    parameters: {},
     output: {
       schema: STATUS_OUTPUT_SCHEMA,
       render(_args, value) {
@@ -639,7 +555,6 @@ function makeStatusTool(deps: {
       },
     },
     async execute(_args, exec) {
-      const brokerLine = deps.brokerUrl;
       const workspace = deps.workspace?.(exec);
       const workspaceLine = workspace
         ? workspace.mode === "managed"
@@ -652,9 +567,7 @@ function makeStatusTool(deps: {
           ? `工作区: mismatch — ${workspace.reason}。请让用户确认仓库与规则文件。`
           : `工作区: unknown — ${workspace.reason}。`
         : "工作区: 未检查";
-      // Mint before reading the view: a Feishu login only becomes visible
-      // through the issued token, so a view-first order would report an
-      // empty identity next to "signed_in".
+
       await deps.flow.repoAccess();
       const view = await deps.flow.view();
       const status = await deps.flow.resolvedStatus();
@@ -686,11 +599,10 @@ function makeStatusTool(deps: {
       return {
         ok: true,
         message:
-          `${PLUGIN_DISPLAY_NAME} 已挂载（plugin_id=${PLUGIN_ID}）。\n` +
-          `Broker: ${brokerLine}\n` +
+          `${PLUGIN_DISPLAY_NAME} 已挂载（plugin_id=${PLUGIN_ID}，in-process core）。\n` +
+          `Broker: ${deps.brokerUrl}\n` +
           `Repo binding: ${String(deps.repo.owner ?? "?")}/${String(deps.repo.name ?? "?")} (${String(deps.repo.baseBranch ?? "main")})\n` +
           `Allowed paths: ${Array.isArray(deps.repo.allowlistPaths) ? deps.repo.allowlistPaths.join(", ") : "(空)"}\n` +
-          `MCP server entry: ${pathToConnect}\n` +
           `\n--- Workspace ---\n${workspaceLine}\n` +
           `\n--- Auth ---\n${authLines.join("\n")}\n` +
           `\n--- AGENTS.md ---\n${driftLine}\n` +
@@ -699,7 +611,6 @@ function makeStatusTool(deps: {
         repoOwner: String(deps.repo.owner ?? ""),
         repoName: String(deps.repo.name ?? ""),
         baseBranch: String(deps.repo.baseBranch ?? "main"),
-        mcpServerPath: pathToConnect,
         auth: {
           status,
           configured: view.configured,
@@ -731,8 +642,6 @@ function makeStatusTool(deps: {
     },
   });
 }
-
-/* mmw_tools_run — v0.5.0 lightweight bootstrap wrapper. */
 
 const MMW_TOOLS_RUN_OUTPUT = {
   type: "object" as const,
@@ -782,16 +691,12 @@ function makeEngineerRunTool(deps: {
   denylistPaths: string[];
   branchPrefix: string;
   preflightCmd: string;
-  /** Audit logger — every mmw_tools_run writes one start event plus an
-   *  outcome event. The writer never throws. */
-  audit: import("./util/audit.js").AuditLogger;
-  /** Token-redacting logger — for any incidental log line. */
-  log: { info: (m: string) => void; warn: (m: string) => void; error: (m: string) => void };
+  audit: ReturnType<typeof createAuditLogger>;
 }) {
   return defineTool({
     name: "mmw_tools_run",
     description:
-      "为 DSH agent 准备好 GitHub 仓库工程任务的工作环境：读 AGENTS.md 和 README.md、检查绑定仓库元信息、拼出 agent 必须遵守的硬约束（allowlist、denylist、分支前缀、preflight），并返回一份完整的工作指南。Agent 在收到结果后自行驱动 mcp__mmw-tools__* 工具完成实际修改。本工具不做任何 LLM 调用、不自动 push、不自动合并。",
+      "为 DSH agent 准备好 GitHub 仓库工程任务的工作环境：读 AGENTS.md 和 README.md、检查绑定仓库元信息、拼出 agent 必须遵守的硬约束并返回工作指南。",
     parameters: {
       user_request: {
         type: "string",
@@ -810,15 +715,19 @@ function makeEngineerRunTool(deps: {
       schema: MMW_TOOLS_RUN_OUTPUT,
       render(_args, value) {
         const v = value as Record<string, unknown>;
-        const lines = [
-          String(v.instructions ?? ""),
-          "",
-          "--- AGENTS.md excerpt ---",
-          String(v.agents_md_excerpt ?? ""),
-          "--- README.md excerpt ---",
-          String(v.readme_excerpt ?? ""),
+        return [
+          {
+            type: "text",
+            text: [
+              String(v.instructions ?? ""),
+              "",
+              "--- AGENTS.md excerpt ---",
+              String(v.agents_md_excerpt ?? ""),
+              "--- README.md excerpt ---",
+              String(v.readme_excerpt ?? ""),
+            ].join("\n"),
+          },
         ];
-        return [{ type: "text", text: lines.join("\n") }];
       },
     },
     async execute(args) {
@@ -829,10 +738,6 @@ function makeEngineerRunTool(deps: {
       };
       const userRequest = String(input.user_request ?? "");
       const branch = input.branch_name ?? "";
-
-      // Audit: record the START before any work happens. We deliberately
-      // log only the byte length of user_request — its full text is
-      // potentially sensitive and we already redact it in the executor.
       void deps.audit.record({
         kind: "mmw_tools_run_start",
         repo: `${String(deps.repo.owner ?? "")}/${String(deps.repo.name ?? "")}`,
@@ -842,9 +747,7 @@ function makeEngineerRunTool(deps: {
       });
 
       try {
-        // Lazy import to keep the bundle entry's import graph small.
-        const mod = await import("./agent/mmw-tools-run.js");
-        const result = await mod.engineerRun(
+        const result = await engineerRun(
           {
             user_request: userRequest,
             branch_name: branch || undefined,
@@ -871,13 +774,10 @@ function makeEngineerRunTool(deps: {
         });
         return result;
       } catch (err) {
-        // Surface the error code (e.g. "user-request-contains-token",
-        // "user-request-too-long") so the agent can act on it. The
-        // raw message is already token-redacted by validateInput +
-        // assertNoTokens upstream, but we re-redact for safety.
-        const code = err instanceof Error && "code" in err
-          ? String((err as { code: unknown }).code)
-          : "unknown";
+        const code =
+          err instanceof Error && "code" in err
+            ? String((err as { code: unknown }).code)
+            : "unknown";
         void deps.audit.record({
           kind: "refused",
           tool: "mmw_tools_run",
@@ -889,119 +789,27 @@ function makeEngineerRunTool(deps: {
   });
 }
 
-/* OAuth agent tools — minimal parameter + output specs. */
-
-const OAUTH_START_OUTPUT = {
-  type: "object" as const,
-  additionalProperties: false as const,
-  properties: {
-    ok: { type: "boolean" as const, required: true as const },
-    message: { type: "string" as const, required: true as const },
-    userCode: { type: "string" as const },
-    verificationUri: { type: "string" as const },
-    expiresAt: { type: "number" as const },
-    interval: { type: "number" as const },
-  },
-};
-
-const OAUTH_SIMPLE_OUTPUT = {
-  type: "object" as const,
-  additionalProperties: false as const,
-  properties: {
-    ok: { type: "boolean" as const, required: true as const },
-    message: { type: "string" as const, required: true as const },
-  },
-};
-
 /* ============================================================== */
 /*  Bundle apply                                                   */
 /* ============================================================== */
 
 interface BundleConfig {
-  /** Broker that issues sessions and installation tokens. */
   brokerUrl?: string;
   repoBinding?: Record<string, unknown>;
-  /**
-   * Additional repositories a session may select. Each entry takes the same
-   * fields as `repoBinding` (owner/name required) plus an optional
-   * `workingDir`. The default repository is always included.
-   */
   repos?: Array<Record<string, unknown>>;
-  /**
-   * Local working directory where the repo is (or will be) cloned.
-   * Required for `mmw_tools_run` to read AGENTS.md / README.md. The
-   * MCP server reads the same value from `GHOST_WORKING_DIR`; we
-   * fall back to that env var when `workingDir` is not provided.
-   */
   workingDir?: string;
-  /**
-   * Feishu tool authorization. When enabled, every business tool call must
-   * pass the policy gate; `mmw_tools_status` stays available for diagnostics.
-   */
   feishu?: {
     enabled?: boolean;
     authServiceUrl?: string;
-    /**
-     * How wide the gate reaches.
-     *
-     * - `"mmw-tools"` (default): the gate governs only this plugin's own
-     *   tools (`mcp__mmw-tools__*` / `mmw_tools_*`). Every other tool in
-     *   the session — the host's `read`, `pwsh`, `glob`, … — passes through
-     *   untouched.
-     * - `"session"`: the gate is an exclusive allowlist for the WHOLE
-     *   session, so any tool outside the MMW Tools contract is denied.
-     *   This is a footgun: the plugin is loaded per profile, and a profile
-     *   shared by several workspaces would lose its file and shell tools
-     *   everywhere. Only use it in a profile dedicated to this repository.
-     */
     gateScope?: "mmw-tools" | "session";
   };
-  /**
-   * Which sessions may use these tools.
-   *
-   * The plugin is loaded per PROFILE, but it operates on ONE repository, and a
-   * profile hosts every workspace it is opened in. Without this guard a session
-   * opened in an unrelated directory still sees all eleven tools and can drive
-   * the bound repository from there — the tools are merely noise there, and
-   * worse, their error messages are indistinguishable from real failures.
-   *
-   * The guard compares the *session's* working directory (read from the host's
-   * `workingDirectory` service, no filesystem I/O) against the roots below, on
-   * every call, so a mid-session `cd` is respected.
-   */
   workspaceGuard?: {
-    /** Default true. Set false only for a profile dedicated to one workspace. */
     enabled?: boolean;
-    /**
-     * Additional roots. These are ADDED to the bound repository's checkout
-     * (`workingDir`, which already resolves from config / GHOST_WORKING_DIR /
-     * `~/.dsh/workspaces/<owner>/<name>`). Never a replacement — a second
-     * literal copy of that path is exactly the kind of mirror this project
-     * avoids.
-     */
     allowPaths?: string[];
-    /**
-     * What to do when the host exposes no working directory (an older profile,
-     * or a call with no agent behind it).
-     *
-     * - `"deny"` (default): the guard cannot judge, so it refuses the
-     *   plugin's business tools. `mmw_tools_status` stays callable.
-     * - `"allow"`: explicit fail-open for a host that cannot report the
-     *   directory. Only use it after verifying that host; the Feishu gate and
-     *   the repository sandbox still apply.
-     */
     onUnavailable?: "allow" | "deny";
   };
 }
 
-/**
- * Read a service from the host context without assuming it exists.
- *
- * Cordis resolves `ctx.<service>` through a getter that may throw when
- * the service is declared but not ready. Since none of these services is
- * declared (see CORDIS_INJECT), a missing one should read as undefined
- * rather than take the whole plugin down at activation.
- */
 function safeAccess<T>(get: () => T | undefined): T | undefined {
   try {
     return get();
@@ -1010,27 +818,6 @@ function safeAccess<T>(get: () => T | undefined): T | undefined {
   }
 }
 
-/**
- * Run `register` once `<service>` becomes available, without making the
- * plugin's activation depend on it.
- *
- * Declaring these services in `inject` would make the whole entry wait —
- * and wait forever if a profile never provides them, which is how this
- * plugin previously ended up `pending` and completely inert. Not
- * declaring them means we activate early, before `webServer` exists, so
- * registration has to be retried. Bounded, so a missing service produces
- * one warning instead of a spinning timer.
- */
-/**
- * Read a service by name.
- *
- * `ctx.get(name)` is the canonical accessor for a service the plugin did
- * not declare in `inject`. Property access (`ctx.webServer`) only works
- * for declared ones on some cordis versions, which silently returned
- * undefined here — the plugin activated, then registered nothing.
- * The property form is kept as a fallback so the test stubs, which have
- * no `get`, keep working.
- */
 function serviceGetter(ctx: unknown, name: string): () => unknown {
   return () => {
     const c = ctx as { get?: (n: string) => unknown } & Record<string, unknown>;
@@ -1038,7 +825,7 @@ function serviceGetter(ctx: unknown, name: string): () => unknown {
       try {
         return c.get(name);
       } catch {
-        /* fall through to property access */
+        /* fall through */
       }
     }
     return c[name];
@@ -1059,7 +846,7 @@ function whenService(
 
   const attempt = () => {
     if (disposed) return;
-    if (safeAccess(get as () => unknown) !== undefined) {
+    if (safeAccess(get) !== undefined) {
       disposer = register();
       return;
     }
@@ -1079,12 +866,22 @@ function whenService(
   };
 }
 
+const CONTROL_PLANE_OPS = new Set([
+  "mmw-tools-status.status",
+  "race-ops.select_repo",
+  "race-ops.mmw_tools_run",
+]);
+
 export function apply(
   ctx: {
     tools: { register: (d: unknown) => () => void };
     webServer?: {
       port: number;
-      register: (route: { kind: "exact"; path: string; handler: (req: any, res: any) => Promise<void> }) => () => void;
+      register: (route: {
+        kind: "exact";
+        path: string;
+        handler: (req: any, res: any) => Promise<void>;
+      }) => () => void;
     };
     systemPrompt?: {
       section: (s: { name: string; order: number; text: string }) => () => void;
@@ -1094,37 +891,25 @@ export function apply(
   },
   config?: BundleConfig
 ): void {
-  // Environment wins over the profile file: the file ships with the
-  // production URL, and an operator needs a way to point one machine
-  // somewhere else (a tunnel, a staging broker) without editing a file
-  // that is part of the package.
-  const brokerUrl =
-    process.env.GHOST_BROKER_URL ?? config?.brokerUrl ?? "https://race-ops-broker.mmw-team.icu";
+  const dataDir = dshDataDir();
+  const brokerUrl = process.env.GHOST_BROKER_URL ?? config?.brokerUrl ?? DEFAULT_BROKER_URL;
   const repo = config?.repoBinding ?? {};
   const binding = normalizeBinding(repo);
   const feishuEnabled = config?.feishu?.enabled === true;
   const feishuAuthUrl =
-    process.env.MMW_TOOLS_AUTH_URL ??
-    config?.feishu?.authServiceUrl ??
-    "https://mmw-tools.mmw-team.icu";
+    process.env.MMW_TOOLS_AUTH_URL ?? config?.feishu?.authServiceUrl ?? DEFAULT_AUTH_SERVICE_URL;
 
-  // `logger` is optional in CORDIS_INJECT: a profile that does not
-  // provide it must not leave this entry pending forever. Fall back to
-  // the process streams, which DSH already captures.
   const consoleLogger = {
     info: (m: string) => console.log(m),
     warn: (m: string) => console.warn(m),
     error: (m: string) => console.error(m),
   };
   const logger = safeAccess(() => ctx.logger) ?? consoleLogger;
+  const log = createRedactingLogger(logger);
   const workingDir = resolveWorkingDir(config?.workingDir, binding);
-  // The default binding is always the first entry; `config.repos` only adds
-  // selectable repositories. Unknown names never route to the default.
   const configuredEntries = buildRepoEntries(binding, workingDir, config?.repos);
-  // The auth-core registry is authoritative for repository coordinates and
-  // write rules. Startup cannot await a network call, so the last successful
-  // fetch is cached on disk and overlaid here; `select_repo` refreshes it.
-  const repoCache = readRepoRegistryCache();
+  const cacheFile = repoRegistryCachePath(dataDir);
+  const repoCache = readRepoRegistryCache(cacheFile);
   const repoEntries =
     repoCache && repoCache.repos.length > 0
       ? mergeRepoCacheEntries(configuredEntries, repoCache.repos)
@@ -1139,11 +924,6 @@ export function apply(
   );
   const defaultRepoKey = repos.defaultKey;
 
-  /**
-   * The session's workspace mode. The registry and the checkout's Git origin
-   * are the authority; `.dsh-mmw-tools.yaml` only has to exist before writes
-   * (the broker validates its contents from the base branch).
-   */
   const workspaceOf = (exec: unknown): WorkspaceSnapshot => {
     const sessionId = (exec as { agent?: { id?: string } } | undefined)?.agent?.id;
     const selected = sessionId ? repos.selectedBy(sessionId) : undefined;
@@ -1158,70 +938,48 @@ export function apply(
     });
   };
 
-  // Construct audit + redacting loggers once, share across tools.
   const audit = createAuditLogger({
-    file: auditPath(),
+    file: auditPath(dataDir),
     maxBytes: MAX_AUDIT_BYTES,
-    warn: (m) => logger.warn(m),
+    warn: (m) => log.warn(m),
   });
-  const log = createRedactingLogger(logger);
 
-  // Construct auth services.
-  // One implementation: BrokerAuth replaces both the token store and the
-  // Feishu is the only user-facing credential. The broker owns the GitHub
-  // App identity, so a member never needs a GitHub account.
-  const feishu = new FeishuAuth({ authServiceUrl: feishuAuthUrl });
+  const feishu = new FeishuAuth({ authServiceUrl: feishuAuthUrl, dataDir });
+  const writeFile = writeAuthPath(dataDir);
   const defaultEntry = repos.entry(defaultRepoKey);
   const auth = new BrokerAuth({
     brokerUrl,
-    installationTokenFile: defaultEntry?.tokenFile ?? installationTokenPath(),
-    writeAuthFile: writeAuthPath(),
-    // The broker decides which repository a token writes to; this plugin
-    // decides which repository it edits. Passing the binding here lets the
-    // two be compared instead of failing later as a bare 403.
+    installationTokenFile: defaultEntry?.tokenFile ?? installationTokenPath(dataDir),
+    writeAuthFile: writeFile,
     repository: defaultRepoKey,
     feishu,
   });
-  // One credential source per repository: each mints its own read token into
-  // its own file, so two sessions bound to different repositories cannot
-  // overwrite each other's credential.
   const authByRepo = new Map<string, BrokerAuth>([[defaultRepoKey, auth]]);
-  const authFor = createRepoAuthResolver(repos, authByRepo, (entry) =>
-    new BrokerAuth({
-      brokerUrl,
-      installationTokenFile: entry.tokenFile,
-      writeAuthFile: writeAuthPath(),
-      repository: entry.key,
-      feishu,
-    })
+  const authFor = createRepoAuthResolver(
+    repos,
+    authByRepo,
+    (entry) =>
+      new BrokerAuth({
+        brokerUrl,
+        installationTokenFile: entry.tokenFile,
+        writeAuthFile: writeFile,
+        repository: entry.key,
+        feishu,
+      })
   );
   const flow = auth;
   const gate = new PolicyGate({
     auth: feishu,
     enabled: feishuEnabled,
-    // Default: the gate governs this plugin's own tools only. The
-    // session-wide allowlist is opt-in, because a profile is shared by
-    // every workspace it hosts and an exclusive allowlist would strip the
-    // host's `read` / `pwsh` / … out of all of them.
     sessionWide: config?.feishu?.gateScope === "session",
     repos,
   });
 
-  // Hydrate lastStatus before exposing it.
   ctx.effect(() => {
     void flow.hydrate();
     return () => {};
   }, "mmw-tools: hydrate auth");
 
-  // Workspace guard. Installed BEFORE the policy gate on purpose: a call made
-  // from a session that is not in the bound repository must be refused for that
-  // reason, not with an auth round trip that reports "飞书授权不可用".
-  //
-  // `mmw_tools_status` is exempt (diagnostics), and `repo_clone` may bootstrap
-  // the checkout while it has no `.git`. Everything else is fail-closed.
-  //
-  // Roots come from `workingDir`, i.e. from the same derivation everything else
-  // uses — there is deliberately no second copy of the checkout path here.
   const guardConfig = config?.workspaceGuard;
   const extraRoots = Array.isArray(guardConfig?.allowPaths)
     ? guardConfig.allowPaths.filter((p): p is string => typeof p === "string" && p.length > 0)
@@ -1229,8 +987,6 @@ export function apply(
   const workspaceRoots = [
     ...new Set([workingDir, ...repoEntries.map((entry) => entry.workingDir), ...extraRoots]),
   ];
-  // Fail closed by default: a host that cannot report the session directory
-  // must not silently become a way to use the repository tools everywhere.
   const unavailablePolicy: UnavailablePolicy =
     guardConfig?.onUnavailable === "allow" ? "allow" : "deny";
   ctx.effect(
@@ -1240,21 +996,17 @@ export function apply(
         enabled: guardConfig?.enabled !== false,
         onUnavailable: unavailablePolicy,
         modeOf: (exec) => workspaceOf(exec).mode,
-        logger,
+        logger: log,
       }),
     "mmw-tools: workspace guard"
   );
 
-  // Feishu policy + pr_merge confirmation. This is installed at apply level
-  // (not inside the webServer callback) so a profile without a web UI still
-  // cannot bypass the gate.
   ctx.effect(
     () =>
       installToolGate(ctx, {
         gate,
-        logger,
+        logger: log,
         onEvent: (event) => {
-          // Fire-and-forget: an unwritable audit file must not block a call.
           void audit.record({
             kind: event.kind,
             runId: event.runId,
@@ -1267,7 +1019,6 @@ export function apply(
     "mmw-tools: tool gate"
   );
 
-  // AGENTS.md drift detection — fires once on apply.
   let agentsMdDrift: ReturnType<typeof checkAgentsMd> | null = null;
   ctx.effect(() => {
     const bindingLike: RepoBindingLike = {
@@ -1294,15 +1045,15 @@ export function apply(
             details: [],
             summary: `无法拉取 AGENTS.md：${bindingLike.owner}/${bindingLike.name}@${String(repo.baseBranch ?? "main")}`,
           };
-          logger.warn(`mmw-tools: ${agentsMdDrift.summary}`);
+          log.warn(`mmw-tools: ${agentsMdDrift.summary}`);
         } else {
           const check = checkAgentsMd(bindingLike, agentsMd);
           agentsMdDrift = check;
-          if (check.ok) logger.info(`mmw-tools: ${check.summary}`);
-          else logger.warn(`mmw-tools: ${check.summary}`);
+          if (check.ok) log.info(`mmw-tools: ${check.summary}`);
+          else log.warn(`mmw-tools: ${check.summary}`);
         }
       } catch (err) {
-        logger.error(
+        log.error(
           `mmw-tools: AGENTS.md drift check threw: ${
             err instanceof Error ? err.message : String(err)
           }`
@@ -1312,16 +1063,12 @@ export function apply(
     return () => {};
   }, "mmw-tools: agents-md drift");
 
-  // 1. Register the status tool.
-  ctx.effect(() => {
-    return ctx.tools.register(
-      makeStatusTool({ brokerUrl, repo, agentsMdDrift, flow, workspace: workspaceOf })
-    );
-  }, "mmw-tools: status tool");
+  // 1. Control-plane tools
+  ctx.effect(
+    () => ctx.tools.register(makeStatusTool({ brokerUrl, repo, agentsMdDrift, flow, workspace: workspaceOf })),
+    "mmw-tools: status tool"
+  );
 
-  // 1b. Repository selection. The name lives in the MCP namespace because it
-  // is part of the contract the model sees, but it is handled here: the MCP
-  // child has no per-session state.
   ctx.effect(() => {
     return ctx.tools.register(
       defineTool({
@@ -1355,17 +1102,15 @@ export function apply(
             throw new Error("[mmw_route_denied] 无法识别当前会话，不能绑定仓库");
           }
           const requested = String((args as { repo?: unknown }).repo ?? "");
-          // The registry is authoritative; refresh it before binding so a
-          // repository removed or disabled in the admin UI cannot be selected
-          // from the stale on-disk cache. Profiles without Feishu keep the
-          // local list: there is no registry to refresh.
           let table = null;
           if (feishuEnabled) {
             try {
               table = await feishu.repos();
             } catch (err) {
               throw new Error(
-                `[mmw_policy_unavailable] 无法刷新仓库注册表：${err instanceof Error ? err.message : String(err)}`
+                `[mmw_policy_unavailable] 无法刷新仓库注册表：${
+                  err instanceof Error ? err.message : String(err)
+                }`
               );
             }
           }
@@ -1390,7 +1135,9 @@ export function apply(
               grantTable = await feishu.routes(true, undefined, known);
             } catch (err) {
               throw new Error(
-                `[mmw_policy_unavailable] 无法读取仓库授权：${err instanceof Error ? err.message : String(err)}`
+                `[mmw_policy_unavailable] 无法读取仓库授权：${
+                  err instanceof Error ? err.message : String(err)
+                }`
               );
             }
             if (!grantTable.allowedOperations.includes("race-ops.select_repo")) {
@@ -1398,15 +1145,14 @@ export function apply(
                 `[mmw_route_denied] 当前账号在仓库 ${known} 没有可用角色，请联系管理员授予 viewer 或更高角色`
               );
             }
-            // The repository's own rule file is authoritative for paths and
-            // branches. Read it before binding so a missing/invalid file fails
-            // closed instead of falling back to the profile copy.
             let repoPolicy;
             try {
               repoPolicy = await authFor(known).repoPolicy();
             } catch (err) {
               throw new Error(
-                `[mmw_policy_unavailable] 无法读取仓库规则：${err instanceof Error ? err.message : String(err)}`
+                `[mmw_policy_unavailable] 无法读取仓库规则：${
+                  err instanceof Error ? err.message : String(err)
+                }`
               );
             }
             const currentEntry = repos.entry(known);
@@ -1422,12 +1168,15 @@ export function apply(
               bootstrap: { ...repoPolicy.rules.bootstrap },
               prDefaultDraft: repoPolicy.rules.prDefaultDraft,
             });
-            writeRepoRegistryCache({
-              fetchedAt: Date.now(),
-              policyRevision: table.policyRevision,
-              defaultRepo: table.defaultRepo,
-              repos: repos.entries(),
-            });
+            writeRepoRegistryCache(
+              {
+                fetchedAt: Date.now(),
+                policyRevision: table.policyRevision,
+                defaultRepo: table.defaultRepo,
+                repos: repos.entries(),
+              },
+              cacheFile
+            );
           }
           const requestedKey = repos.normalize(requested);
           const workspace = workspaceOf(exec);
@@ -1474,12 +1223,6 @@ export function apply(
     );
   }, "mmw-tools: select_repo tool");
 
-  // 2. Register the OAuth tools.
-
-
-
-
-  // 2.5. Register mmw_tools_run (v0.5.0 bootstrap).
   ctx.effect(() => {
     const allowlist = Array.isArray(repo.allowlistPaths)
       ? (repo.allowlistPaths as string[])
@@ -1498,12 +1241,84 @@ export function apply(
           (repo.preflight as { cmd?: string } | undefined)?.cmd ?? "npm run validate"
         ),
         audit,
-        log,
       })
     );
   }, "mmw-tools: mmw_tools_run tool");
 
-  // 3. Register loopback HTTP routes.
+  // 2. Repository / PR tools registered synchronously and executed in-process.
+  ctx.effect(() => {
+    const repoTools = listToolDescriptors().filter((d) => !CONTROL_PLANE_OPS.has(d.fullId));
+    const disposers: Array<() => void> = [];
+    for (const desc of repoTools) {
+      const dispose = ctx.tools.register(
+        defineTool({
+          name: desc.publicName,
+          description: desc.description,
+          parameters: mcpParameters(desc.inputSchema) as never,
+          output: {
+            schema: {
+              type: "object",
+              properties: {
+                content: {
+                  type: "array",
+                  items: { type: "object", additionalProperties: true },
+                  required: true,
+                },
+              },
+              additionalProperties: false,
+            },
+            render(_args, value) {
+              const content = (value as { content?: Array<{ text?: string }> } | undefined)?.content;
+              const text = Array.isArray(content)
+                ? content.map((b) => String(b?.text ?? "")).join("\n")
+                : "";
+              return [{ type: "text" as const, text }];
+            },
+          },
+          async execute(args, exec) {
+            const runId = currentRunId() ?? newRunId();
+            const sessionId = (exec as { agent?: { id?: string } }).agent?.id;
+            const selectedKey = sessionId ? repos.selectedBy(sessionId) : undefined;
+            const entry = selectedKey
+              ? repos.entry(selectedKey)
+              : repos.entry(repos.defaultKey);
+            if (!entry) {
+              throw new Error(`[mmw_route_denied] 未知仓库配置 [${runId}]`);
+            }
+            const cfg = repoToolConfigFor(entry, brokerUrl, writeFile);
+            try {
+              const result = await invokeRepoTool(
+                desc,
+                (args ?? {}) as Record<string, unknown>,
+                cfg
+              );
+              return {
+                content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+              };
+            } catch (err) {
+              if (err instanceof GithubRefusedError) {
+                throw new Error(redactTokens(`[${err.code}] ${err.message} [${runId}]`));
+              }
+              throw new Error(
+                redactTokens(
+                  `internal error in ${desc.name} [${runId}]: ${
+                    err instanceof Error ? err.message : String(err)
+                  }`
+                )
+              );
+            }
+          },
+        })
+      );
+      disposers.push(dispose);
+    }
+    log.info(`mmw-tools: registered ${repoTools.length} in-process repo/PR tool(s)`);
+    return () => {
+      for (const d of disposers) d();
+    };
+  }, "mmw-tools: repo tools");
+
+  // 3. Loopback HTTP routes and bundled skills.
   ctx.effect(() => {
     let disposers: Array<() => void> = [];
     const dispose = whenService(
@@ -1512,22 +1327,24 @@ export function apply(
         const ws = safeAccess(serviceGetter(ctx, "webServer")) as {
           register: (route: unknown) => () => void;
         };
-        disposers.push(...registerSkills(ctx, logger));
-        disposers = makeRoutes({
-          flow,
-          feishu,
-          brokerUrl,
-          binding: {
-            owner: binding.owner,
-            name: binding.name,
-            baseBranch: binding.baseBranch,
-            allowlistPaths: binding.allowlistPaths,
-          },
-        }).map((r) => ws.register(r));
+        disposers.push(...registerSkills(ctx, log));
+        disposers.push(
+          ...makeRoutes({
+            flow,
+            feishu,
+            brokerUrl,
+            binding: {
+              owner: binding.owner,
+              name: binding.name,
+              baseBranch: binding.baseBranch,
+              allowlistPaths: binding.allowlistPaths,
+            },
+          }).map((r) => ws.register(r))
+        );
         return () => disposers.forEach((d) => d());
       },
       () =>
-        logger.warn(
+        log.warn(
           "mmw-tools: `webServer` never became available; the Settings panel routes were not registered"
         )
     );
@@ -1537,47 +1354,47 @@ export function apply(
     };
   }, "mmw-tools: routes");
 
-  // 4. Announce to the agent via a system prompt section.
+  // 4. System prompt section.
   ctx.effect(() => {
     const paths = Object.values(API).join(", ");
     return whenService(
       serviceGetter(ctx, "systemPrompt"),
-      () => (safeAccess(serviceGetter(ctx, "systemPrompt")) as {
-        section: (s: unknown) => () => void;
-      }).section({
-      name: `plugin:${PLUGIN_ID}`,
-      order: SYSTEM_PROMPT_SECTION_ORDER,
-      text:
-        `本机已安装 ${PLUGIN_DISPLAY_NAME} 插件（GitHub 仓库工程脚手架，plugin_id=${PLUGIN_ID}）。` +
-        "Agent tools: mmw_tools_status（查看状态）、mmw_tools_run（读取上下文）。" +
-        "飞书登录在 Settings → MMW Tools；agent 不参与登录流程。" +
-        (feishuEnabled
-          ? "飞书门禁已启用：业务工具调用前必须完成飞书授权，mmw_tools_status 始终可用。"
-          : "飞书门禁未启用：当前仍由 broker 的 GitHub App 身份访问仓库。") +
-        "工作区规则：插件只在纳入 mmw-tools 的仓库工作区生效，它声明支持的仓库/PR 操作才走插件；" +
-        "未纳入的工作区不要调用插件工具，也不要假定用户必须改用某个具体工具。" +
-        "不确定当前工作区是否纳入时，先看 mmw_tools_status 的 workspace 字段。" +
-        `Loopback HTTP routes: ${paths}。`,
-      }),
       () =>
-        logger.warn(
+        (
+          safeAccess(serviceGetter(ctx, "systemPrompt")) as {
+            section: (s: unknown) => () => void;
+          }
+        ).section({
+          name: `plugin:${PLUGIN_ID}`,
+          order: SYSTEM_PROMPT_SECTION_ORDER,
+          text:
+            `本机已安装 ${PLUGIN_DISPLAY_NAME} 插件（GitHub 仓库工程脚手架，plugin_id=${PLUGIN_ID}）。` +
+            "Agent tools: mmw_tools_status（查看状态）、mmw_tools_run（读取上下文）。" +
+            "飞书登录在 Settings → MMW Tools；agent 不参与登录流程。" +
+            (feishuEnabled
+              ? "飞书门禁已启用：业务工具调用前必须完成飞书授权，mmw_tools_status 始终可用。"
+              : "飞书门禁未启用：当前仍由 broker 的 GitHub App 身份访问仓库。") +
+            "工作区规则：插件只在纳入 mmw-tools 的仓库工作区生效，它声明支持的仓库/PR 操作才走插件；" +
+            "未纳入的工作区不要调用插件工具，也不要假定用户必须改用某个具体工具。" +
+            "不确定当前工作区是否纳入时，先看 mmw_tools_status 的 workspace 字段。" +
+            `Loopback HTTP routes: ${paths}。`,
+        }),
+      () =>
+        log.warn(
           "mmw-tools: `systemPrompt` never became available; the agent announcement was not registered"
         )
     );
   }, "mmw-tools: section");
 
-  // 5. Refresh watchdog — every 60s, refresh access_token if it's
-  //    expiring within 5 minutes.
+  // 5. Token refresh watchdogs.
   ctx.effect(() => {
     const handle = setInterval(() => {
       void (async () => {
         try {
           const refreshed = await flow.ensureFresh();
-          if (refreshed) {
-            logger.info(`mmw-tools: access_token auto-refreshed`);
-          }
+          if (refreshed) log.info("mmw-tools: access_token auto-refreshed");
         } catch (err) {
-          logger.error(
+          log.error(
             `mmw-tools: refresh watchdog threw: ${
               err instanceof Error ? err.message : String(err)
             }`
@@ -1589,23 +1406,19 @@ export function apply(
     return () => clearInterval(handle);
   }, "mmw-tools: refresh watchdog");
 
-  // 5b. Feishu token watchdog. The auth core rotates the plugin token on
-  //     refresh, so this is checked every six hours, and only inside the last
-  //     day of a seven-day token. A missing/expired token is a normal state
-  //     (the panel should show it), not a crash.
   ctx.effect(() => {
     if (!feishuEnabled) return () => {};
     let lastWarningAt = 0;
     const check = async () => {
       try {
         if (await feishu.refreshIfNeeded()) {
-          logger.info("mmw-tools: 飞书授权 token 已自动续期");
+          log.info("mmw-tools: 飞书授权 token 已自动续期");
         }
       } catch (err) {
         const now = Date.now();
         if (now - lastWarningAt < 6 * 60 * 60 * 1000) return;
         lastWarningAt = now;
-        logger.warn(
+        log.warn(
           `mmw-tools: 飞书 token 续期失败：${err instanceof Error ? err.message : String(err)}`
         );
       }
@@ -1617,141 +1430,13 @@ export function apply(
     handle.unref();
     return () => clearInterval(handle);
   }, "mmw-tools: feishu token refresh");
-
-  // 6. Spawn the MCP server and re-publish its tools.
-  ctx.effect(() => {
-    if (!existsSync(pathToConnect)) {
-      logger.warn(
-        `mmw-tools: mcp-server entry not found at ${pathToConnect}; skipping MCP spawn. Run \`pnpm build\` inside mcp-server/.`
-      );
-      return () => {};
-    }
-    const client = new Client(
-      { name: PLUGIN_DISPLAY_NAME, version: "0.1.0" },
-      { capabilities: {} }
-    );
-    (async () => {
-      try {
-        const transport = new StdioClientTransport({
-          command: process.execPath,
-          args: [pathToConnect],
-          env: { ...extendedEnv(), ...mcpBindingEnv(binding, workingDir, brokerUrl, repoEntries) },
-        });
-        await client.connect(transport);
-        const { tools } = await client.request(
-          { method: "tools/list" },
-          ListToolsResultSchema
-        );
-        logger.info(
-          `mmw-tools: MCP server connected, ${tools.length} tool(s) discovered`
-        );
-        const disposers: Array<() => void> = [];
-        for (const tool of tools) {
-          const publicName = publicToolName(tool.name);
-          const dispose = ctx.tools.register(
-            defineTool({
-              name: publicName,
-              description: tool.description ?? "",
-              // Real per-property specs, converted from the MCP tool's
-              // inputSchema. The previous `{ __mcp_raw: { type: "json" } }`
-              // was a placeholder with an invalid type, so the host built a
-              // validator from undefined and every call failed with
-              // "Cannot read properties of undefined (reading '_zod')".
-              parameters: mcpParameters(tool.inputSchema) as never,
-              output: {
-                // An object spec, not `{ type: "json" }`.
-                //
-                // `json` is a legal authoring type but the host derives a
-                // validator from this to check the returned value, and for
-                // `json` that derivation yields undefined - every call died
-                // on `reading '_zod'` before the result could be rendered.
-                // The two tools that work (status, run) use object specs.
-                // Keep the same strict shape here: one `content` block array,
-                // a `required` list, and no unknown top-level keys. A
-                // pass-through `additionalProperties: true` object worked,
-                // but it does not satisfy the host's strict output contract.
-                schema: {
-                  type: "object",
-                  properties: {
-                    content: {
-                      type: "array",
-                      items: { type: "object", additionalProperties: true },
-                      required: true,
-                    },
-                  },
-                  additionalProperties: false,
-                },
-                render(_args, value) {
-                  const v = (value ?? {}) as Record<string, unknown>;
-                  return [{ type: "text" as const, text: extractText(v.content, tool.name) }];
-                },
-              },
-              async execute(args, exec) {
-                const forwardArgs = (args ?? {}) as Record<string, unknown>;
-                // The gate seeds this context before policy evaluation. A call
-                // that did not pass through the gate (for example, feishu
-                // disabled in a local profile) still gets an id so MCP errors
-                // can be correlated with the host log.
-                const runId = currentRunId() ?? newRunId();
-                const sessionId = (exec as { agent?: { id?: string } }).agent?.id;
-                const selectedRepo = sessionId ? repos.selectedBy(sessionId) : undefined;
-                const result = (await client.request(
-                  {
-                    method: "tools/call",
-                    params: {
-                      name: tool.name,
-                      arguments: forwardArgs,
-                      _meta: selectedRepo
-                        ? { mmwRunId: runId, mmwRepo: selectedRepo }
-                        : { mmwRunId: runId },
-                    },
-                  },
-                  // The SDK requires a result schema and dereferences it
-                  // (`schema._zod`) while validating the reply. Passing
-                  // `undefined` here threw "Cannot read properties of
-                  // undefined (reading '_zod')" on every call - the tool was
-                  // registered fine, so only the invocation failed.
-                  CallToolResultSchema,
-                  { signal: exec.signal, timeout: 30_000 }
-                )) as { content?: unknown; isError?: boolean };
-                if (result.isError === true) {
-                  throw new Error(extractText(result.content, tool.name));
-                }
-                return { content: Array.isArray(result.content) ? result.content : [] };
-              },
-            })
-          );
-          disposers.push(dispose);
-        }
-        return () => {
-          for (const d of disposers) d();
-          client.close().catch(() => {});
-        };
-      } catch (err) {
-        logger.error(
-          `mmw-tools: failed to start MCP server: ${
-            err instanceof Error ? err.message : String(err)
-          }`
-        );
-        return () => {};
-      }
-    })();
-    return () => {};
-  }, "mmw-tools: mcp bridge");
 }
 
-/** Helper used by tests / docs. */
-export async function ensureWorkspace(_dir: string): Promise<void> {
-  await mkdir(_dir, { recursive: true });
+export async function ensureWorkspace(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true });
 }
 
-// Re-export the cordis service identifier so consumers can import it.
 export const name = PLUGIN_ID;
 export const inject = CORDIS_INJECT;
 
-// Re-export auth internals for tests and the upcoming MCP bridge.
-// (The MCP child process imports from this same bundle via the lib
-//  entry — see NEXT-STEPS.md "Settings web panel".)
-export { mcpServerEntryPath } from "./const.js";
-export { BrokerAuth, installationTokenPath, writeAuthPath } from "./auth/broker-auth.js";
-export { makeRoutes, API } from "./routes.js";
+export { BrokerAuth, installationTokenPath, writeAuthPath, makeRoutes, API };

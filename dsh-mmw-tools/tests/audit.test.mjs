@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
-const AUDIT_DIST = path.join(ROOT, "lib", "util", "audit.js");
+const AUDIT_DIST = path.join(ROOT, "lib", "core", "index.js");
 
 if (!existsSync(AUDIT_DIST)) {
   console.error("Run `pnpm build` first.");

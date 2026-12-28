@@ -54,7 +54,7 @@ Status: living
 - tracked markdown 未登记、source glob 命中不到任何文件，都会让 CI 失败。不要通过删除映射、放宽 glob 或注释检查来绕过。
 - CI 已经有 `Check documentation impact`，它只证明路径耦合与映射覆盖，不证明内容正确。不要为同一目的再加一遍检查；语义真假由 `docs-ssot` skill 与 review 负责。
 - 跨平台行为（路径大小写、符号链接、shell 与 `PATH` 差异）必须有对应 OS 的 CI 覆盖；本机 `SKIP` 不等于覆盖。CI 矩阵见 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)。
-- 多 Agent 平台适配必须保持核心策略与平台交互解耦：平台适配层不得复制核心鉴权、工作区判定、确认策略或共享 Skill 副本，也不得绕过 broker 写边界；目标架构见 [`docs/ADR-0002-MULTI-AGENT-ADAPTERS.md`](docs/ADR-0002-MULTI-AGENT-ADAPTERS.md)。
+- 多 Agent 平台适配必须保持核心策略与平台交互解耦：平台适配层不得复制核心鉴权、工作区判定、确认策略或共享 Skill 副本，也不得绕过 broker 写边界；目标架构见 [`docs/ADR-0002-MULTI-AGENT-ADAPTERS.md`](docs/ADR-0002-MULTI-AGENT-ADAPTERS.md)。`dsh-mmw-tools/`、`packages/core/`、`packages/mcp-runtime/` 的构建与验证由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 三端矩阵统一执行。
 - 文档定义的事实迁到别处时，改 `scripts/doc-map.json`，不要把原文档改成一句假话。
 
 ## 文档地图
