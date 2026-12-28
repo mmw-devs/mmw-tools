@@ -68,7 +68,7 @@ if (existsSync(skillsDir)) {
     if (!entry.isDirectory()) continue;
     const skillFile = path.join(skillsDir, entry.name, "SKILL.md");
     if (!existsSync(skillFile)) continue;
-    const raw = readFileSync(skillFile, "utf8");
+    const raw = readFileSync(skillFile, "utf8").replace(/\r\n/g, "\n");
     const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(raw);
     if (!match) continue;
     const description = /^description:\s*(.+)$/m.exec(match[1])?.[1]?.trim();
