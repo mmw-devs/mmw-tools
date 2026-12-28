@@ -7,10 +7,10 @@
  * has to be provable without a network.
  *
  * Reuse, not duplication: JWT signing and the installation-token
- * exchange come from the plugin's compiled
- * `lib/auth/github-app.js`. The broker therefore needs `pnpm build` to
- * have run in the plugin directory before it starts — documented in
- * docs/AUTH-BROKER.md, and true for any deployment that ships this repo.
+ * exchange come from the compiled `lib/core/auth/github-app.js` (with a
+ * fallback to the legacy `lib/auth/github-app.js` path for existing
+ * deployments). The broker therefore needs `pnpm build` to have run before
+ * it starts — documented in docs/AUTH-BROKER.md.
  *
  * Invariants:
  *   - The App private key never leaves this process, and no error message
@@ -2577,15 +2577,38 @@ function encodePath(pathname) {
 }
 
 /**
+ * Loads the GitHub App JWT/token helper from the current `lib/core/` layout,
+ * falling back to the legacy `lib/auth/` path for existing deployments.
+ */
+export async function loadGithubAppModule() {
+  const candidates = [
+    new URL("../lib/core/auth/github-app.js", import.meta.url),
+    new URL("../lib/auth/github-app.js", import.meta.url),
+  ];
+  let lastError = null;
+  for (const url of candidates) {
+    try {
+      return await import(url.href);
+    } catch (err) {
+      const code = err?.code;
+      if (code === "ERR_MODULE_NOT_FOUND" || code === "ENOENT") {
+        lastError = err;
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError ?? new Error("Unable to locate github-app.js");
+}
+
+/**
  * Default minting path: sign a JWT with the App key and exchange it for a
  * token limited to one repository. `opts.repository` is "owner/name"; the
  * installation token API takes repository *names* only.
  */
 function defaultMint(core) {
   return async (opts = {}) => {
-    const { createInstallationToken } = await import(
-      new URL("../lib/auth/github-app.js", import.meta.url).href
-    );
+    const { createInstallationToken } = await loadGithubAppModule();
     const repoName = String(opts.repository ?? core.repository).split("/").pop();
     return createInstallationToken({
       appId: core.appId,

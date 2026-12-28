@@ -4,14 +4,17 @@
  *
  *   APP_ID=5469681 APP_KEY=secrets/....pem node broker/scripts/whoami.mjs
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..", "..");
-const { mintAppJwt } = await import(
-  pathToFileURL(path.join(pluginRoot, "lib", "auth", "github-app.js")).href
-);
+const githubAppCandidates = [
+  path.join(pluginRoot, "lib", "core", "auth", "github-app.js"),
+  path.join(pluginRoot, "lib", "auth", "github-app.js"),
+];
+const githubAppPath = githubAppCandidates.find((candidate) => existsSync(candidate)) ?? githubAppCandidates[0];
+const { mintAppJwt } = await import(pathToFileURL(githubAppPath).href);
 
 const appId = process.env.APP_ID;
 const keyPath = process.env.APP_KEY;

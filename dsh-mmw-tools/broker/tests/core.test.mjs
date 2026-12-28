@@ -26,6 +26,7 @@ const {
   validateRepoPolicy,
   extractCommands,
   evaluateMergeContract,
+  loadGithubAppModule,
 } = await import(pathToFileURL(CORE).href);
 
 let pass = 0;
@@ -1519,6 +1520,13 @@ console.log("\n--- identity markers and review checklist ---");
   const humanCore = makeWriteCore({ gh: human, policy, authId: "ou_lisi", authName: "李四" });
   const humanApproval = await humanCore.core.approvePrMerge({ feishuToken: "fs", prNumber: 11 });
   truthy(humanApproval.approval_id, "human-authored PR is not blocked by bot review policy");
+}
+
+console.log("\n--- loadGithubAppModule ---");
+{
+  const mod = await loadGithubAppModule();
+  eq(typeof mod.createInstallationToken, "function", "exports createInstallationToken");
+  eq(typeof mod.mintAppJwt, "function", "exports mintAppJwt");
 }
 
 console.log("\n--- safeEqual ---");
