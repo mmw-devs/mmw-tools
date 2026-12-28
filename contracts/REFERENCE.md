@@ -16,7 +16,7 @@ node scripts/check-contracts.mjs --update
 ## Snapshot
 
 - Contract version: 2
-- Catalog revision: `sha256:7ab1b28d37e27496eb97b570308fab2e55e0aa259ef47ab3ff9b88133dcd4cb5`
+- Catalog revision: `sha256:7294d6cb18f7c437fbd2a0d6fdc4718dc65accc6b56efe990778c46d3cf56169`
 - Tools: 2
 - Operations: 15
 - Roles: 4
@@ -43,23 +43,23 @@ A checkmark means `GET /v1/agent/routes` returns that operation for a member
 with only that role. The matrix is produced by `Policy.routeTable`, the same
 function the running auth core uses.
 
-| Tool | Operation | Public name | Risk | `viewer` | `editor` | `operator` | `admin` |
-|---|---|---|---|---|---|---|---|
-| `race-ops` | `select_repo` | `mcp__mmw-tools__select_repo` | read | ✓ | ✓ | ✓ | ✓ |
-| `race-ops` | `repo_status` | `mcp__mmw-tools__repo_status` | read | ✓ | ✓ | ✓ | ✓ |
-| `race-ops` | `repo_clone` | `mcp__mmw-tools__repo_clone` | read | ✓ | ✓ | ✓ | ✓ |
-| `race-ops` | `repo_pull` | `mcp__mmw-tools__repo_pull` | read | ✓ | ✓ | ✓ | ✓ |
-| `race-ops` | `repo_read` | `mcp__mmw-tools__repo_read` | read | ✓ | ✓ | ✓ | ✓ |
-| `race-ops` | `repo_search` | `mcp__mmw-tools__repo_search` | read | ✓ | ✓ | ✓ | ✓ |
-| `race-ops` | `repo_edit` | `mcp__mmw-tools__repo_edit` | write |  | ✓ | ✓ | ✓ |
-| `race-ops` | `pr_create` | `mcp__mmw-tools__pr_create` | write |  | ✓ | ✓ | ✓ |
-| `race-ops` | `pr_close` | `mcp__mmw-tools__pr_close` | write |  | ✓ | ✓ | ✓ |
-| `race-ops` | `pr_list` | `mcp__mmw-tools__pr_list` | read | ✓ | ✓ | ✓ | ✓ |
-| `race-ops` | `pr_preview` | `mcp__mmw-tools__pr_preview` | read | ✓ | ✓ | ✓ | ✓ |
-| `race-ops` | `pr_review` | `mcp__mmw-tools__pr_review` | write |  | ✓ | ✓ | ✓ |
-| `race-ops` | `pr_merge` | `mcp__mmw-tools__pr_merge` | write |  |  | ✓ | ✓ |
-| `race-ops` | `mmw_tools_run` | `mmw_tools_run` | read |  |  | ✓ | ✓ |
-| `mmw-tools-status` | `status` | `mmw_tools_status` | read | ✓ | ✓ | ✓ | ✓ |
+| Tool | Operation | Public name | Risk | Confirm | `viewer` | `editor` | `operator` | `admin` |
+|---|---|---|---|---|---|---|---|---|
+| `race-ops` | `select_repo` | `mcp__mmw-tools__select_repo` | read |  | ✓ | ✓ | ✓ | ✓ |
+| `race-ops` | `repo_status` | `mcp__mmw-tools__repo_status` | read |  | ✓ | ✓ | ✓ | ✓ |
+| `race-ops` | `repo_clone` | `mcp__mmw-tools__repo_clone` | read |  | ✓ | ✓ | ✓ | ✓ |
+| `race-ops` | `repo_pull` | `mcp__mmw-tools__repo_pull` | read |  | ✓ | ✓ | ✓ | ✓ |
+| `race-ops` | `repo_read` | `mcp__mmw-tools__repo_read` | read |  | ✓ | ✓ | ✓ | ✓ |
+| `race-ops` | `repo_search` | `mcp__mmw-tools__repo_search` | read |  | ✓ | ✓ | ✓ | ✓ |
+| `race-ops` | `repo_edit` | `mcp__mmw-tools__repo_edit` | write |  |  | ✓ | ✓ | ✓ |
+| `race-ops` | `pr_create` | `mcp__mmw-tools__pr_create` | write |  |  | ✓ | ✓ | ✓ |
+| `race-ops` | `pr_close` | `mcp__mmw-tools__pr_close` | write | yes |  | ✓ | ✓ | ✓ |
+| `race-ops` | `pr_list` | `mcp__mmw-tools__pr_list` | read |  | ✓ | ✓ | ✓ | ✓ |
+| `race-ops` | `pr_preview` | `mcp__mmw-tools__pr_preview` | read |  | ✓ | ✓ | ✓ | ✓ |
+| `race-ops` | `pr_review` | `mcp__mmw-tools__pr_review` | write | yes |  | ✓ | ✓ | ✓ |
+| `race-ops` | `pr_merge` | `mcp__mmw-tools__pr_merge` | write | yes |  |  | ✓ | ✓ |
+| `race-ops` | `mmw_tools_run` | `mmw_tools_run` | read |  |  |  | ✓ | ✓ |
+| `mmw-tools-status` | `status` | `mmw_tools_status` | read |  | ✓ | ✓ | ✓ | ✓ |
 
 ## Notes
 
@@ -67,3 +67,6 @@ function the running auth core uses.
 - There is no role-to-permission table. `requiredPermissions` describes what a
   tool needs technically; `roles` describes who may consume it.
 - `operation.roles`, when present, overrides the parent tool for that operation.
+- `requiresConfirmation: true` means the core execution pipeline must obtain
+  explicit human confirmation through the platform's `ConfirmationPort` before
+  running the operation (fail closed when unavailable or denied).

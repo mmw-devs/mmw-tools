@@ -96,6 +96,7 @@ Markdown 就能执行。这种重复是故意的，也有文档记录：见
 | `.dsh/skills/docs-ssot/SKILL.md` | 语义化文档更新流程和 `Doc-Impact` 记录格式。 |
 | `scripts/doc-map.json` | 文档到源码的映射，以及影响检查使用的状态标签。 |
 | `dsh-mmw-tools/` | 插件：DSH bundle、stdio MCP server、设置面板、测试。 |
+| `packages/core/` | 平台无关内核：契约索引生成物、Ports 接口、认证/策略/工作区/审计/工具引擎与统一执行管线（ADR-0002 阶段 1）。 |
 | `mmw-tools-auth/` | 飞书 H5 授权核心：OAuth、成员、角色、plugin token、路由表。见 [`mmw-tools-auth/README.md`](mmw-tools-auth/README.md)。 |
 | `mmw-tools-auth/deploy/` | systemd/nginx/TLS 安装、经验证的 SQLite 快照、健康检查 timer、回滚。见 [`deploy/README.md`](mmw-tools-auth/deploy/README.md)。 |
 | `dsh-mmw-tools/README.md` | 插件 README——安装、配置、工具、安全模型。 |
@@ -184,6 +185,8 @@ node scripts/doc-impact.mjs --base origin/main
 node --test scripts/doc-impact.test.mjs
 node mmw-tools-auth/tests/run.mjs
 node --test scripts/prune-merged-branches.test.mjs
+node dsh-mmw-tools/node_modules/typescript/bin/tsc -p packages/core/tsconfig.json
+node --test packages/core/tests/*.test.mjs
 cd dsh-mmw-tools
 pnpm check                    # typecheck、namespace 和全量测试
 cd mcp-server && pnpm test    # MCP guard 和 schema 套件

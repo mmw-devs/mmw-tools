@@ -43,9 +43,12 @@ the current shape:
   from the session-repository check. Business tools in a session without a
   selection are refused with `[mmw_route_denied]`; the operation itself never
   carries a repository in its name.
-- `pr_review`, `pr_merge` and `pr_close` still have host confirmation behind them;
-  `pr_merge` also has GitHub branch protection. The Feishu role is the first of
-  several gates, not the last one.
+- `pr_review`, `pr_merge` and `pr_close` declare `requiresConfirmation: true`
+  directly in `tools.json` so confirmation requirements are data, not
+  hardcoded operation-name checks. The core execution pipeline enforces them
+  through the platform's `ConfirmationPort` (fail closed), and `pr_merge` also
+  has GitHub branch protection. The Feishu role is the first of several gates,
+  not the last one.
 - In addition, `pr_merge` reads the target repository's
   `contract/operations.json` before either merge path: when the PR declares an
   op-log `command` whose level has `agentMerge: false` (for example L3), the merge

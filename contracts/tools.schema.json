@@ -67,6 +67,10 @@
           "enum": ["read", "write"],
           "description": "read 可在授权表过期时走 grace；write 在授权表不新鲜时 fail closed。"
         },
+        "requiresConfirmation": {
+          "type": "boolean",
+          "description": "true 表示执行该操作前必须经平台 ConfirmationPort 获得明确人工确认，未确认时 fail closed。"
+        },
         "roles": {
           "type": "array",
           "uniqueItems": true,

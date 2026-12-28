@@ -146,3 +146,18 @@ WorkspacePort
 3. **阶段 3（DSH 适配层瘦身）**：将 `dsh-mmw-tools/` 重构为进程内直调 `packages/core` 的薄适配层，移除 `dsh-mmw-tools/mcp-server/`，将 `packages/core` 与共享 Skill 构建进 `dsh-mmw-tools/lib/`，跑通全部 DSH 回归测试。
 4. **阶段 4（Codex / Antigravity 适配与发布流）**：落地 `adapters/codex/`（吸收复用远端分支的清单、marketplace 与引导 Skill）、`adapters/antigravity/`（`plugin.json`、`mcp_config.json` 与指针型 `rules/AGENTS.md`），更新 CI 矩阵与 GitHub Release 工作流。
 5. **后续（独立议题）**：评估 `dsh-mmw-tools/` 目录路径迁移与 Phase 2 broker 服务端强确认（`BrokerServerConfirmPort`）。
+
+## 实现进度
+
+### 阶段 1 已完成（2026-12-28）
+
+- 契约扩展：在 [`contracts/tools.schema.json`](../contracts/tools.schema.json) 与 [`contracts/tools.json`](../contracts/tools.json) 中为 `pr_close`、`pr_review`、`pr_merge` 声明 `requiresConfirmation: true`；在 [`contracts/ERRORS.md`](../contracts/ERRORS.md) 登记 `mmw_confirmation_required` 与 `mmw_confirmation_denied`；同步更新 [`contracts/FIELDS.zh-CN.md`](../contracts/FIELDS.zh-CN.md) 与 [`contracts/README.md`](../contracts/README.md)。
+- 单一生成器扩展：[`scripts/check-contracts.mjs`](../scripts/check-contracts.mjs) 新增 `requiresConfirmation` 校验、[`contracts/REFERENCE.md`](../contracts/REFERENCE.md) 的 `Confirm` 列，以及面向核心层的生成物 `packages/core/src/contract/tools-catalog.generated.ts`。
+- 根版本源与平台无关内核：新增根 `package.json` 与零第三方运行时依赖的 `packages/core/`（含 `constants`、`errors`、`contract/catalog`、4 个 Ports SPI 接口、统一 `redaction`/`data-dir`/`audit`/`run-context`、`auth`、`gate`（由契约派生 `PolicyGate`）、`repo`（吸收 `MMW_REQUIRE_BROKER_WRITES` 与 `brokerWriteEnabled` 强制检查及全部仓库/PR 工具与 `schemas`）、`MmwRuntime` 统一执行管线（含 Fail-Closed 确认门与确认后复核））及其单元测试套件。
+- 现有 `dsh-mmw-tools/` 与共享 Skill 暂未改动，以保持阶段 1 对 DSH 零破坏。
+
+### 仍未实现
+
+- 阶段 2：`packages/mcp-runtime`（单进程 stdio MCP Server、`mmw-tools` CLI、`LoopbackWebService`、`LoopbackWebConfirmPort`、`McpElicitationConfirmPort`、`McpWorkspacePort`）；
+- 阶段 3：`dsh-mmw-tools/` 瘦身为进程内直调 `packages/core` 的薄适配层、移除 `dsh-mmw-tools/mcp-server/` 并收口根 `skills/race-ops-ops/SKILL.md`；
+- 阶段 4：`adapters/codex/`、`adapters/antigravity/`、统一版本校验脚本及 GitHub Release 工作流。
