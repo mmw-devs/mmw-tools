@@ -119,6 +119,7 @@ Markdown 就能执行。这种重复是故意的，也有文档记录：见
 | `docs/MULTI-REPO-ROUTING.md` | 多仓库授权的目标设计；已实现的部分记录在 `docs/ADR-0001-MULTI-REPO.md`。 |
 | `docs/ADR-0001-MULTI-REPO.md` | 仓库注册表和“一会话一仓库”绑定的决策记录，包括 2026-11-13 的 `select_repo` 修正。 |
 | `docs/ADR-0002-MULTI-AGENT-ADAPTERS.md` | 多 Agent 平台（DSH / Codex / Antigravity）的 Core + Ports + Adapters 架构、SSOT 收口与 GitHub 发布决策提案（target design）。 |
+| `docs/ADR-0003-BROKER-SEPARATION-AND-STRONG-CONFIRM.md` | Broker 服务拆离（1A）与基于 `mmw-tools-auth` 浏览器会话的服务端强确认（2A）提案（target design）。 |
 | `docs/TOOL-NAMING.md` | 工具/operation 命名规则：仓库不进名字，CI 检查格式。 |
 | `scripts/prune-merged-branches.mjs` | 只有所有依赖和保留检查都通过后，才删除远端分支。 |
 | `mmw-tools-routing-layer-plan.md` | 以飞书 H5 授权为中心的功能路由计划：auth core 拥有目录和策略；DSH 插件静态注册工具并逐次授权。 |

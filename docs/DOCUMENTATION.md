@@ -161,7 +161,8 @@ most operational weight.
 | [`docs/CONFORMANCE.md`](CONFORMANCE.md) | historical | 2026-11-11 claims-vs-evidence snapshot; not current behaviour. |
 | [`docs/MULTI-REPO-ROUTING.md`](MULTI-REPO-ROUTING.md) | target design | Multi-repo authorization options; none implemented. |
 | [`docs/ADR-0001-MULTI-REPO.md`](ADR-0001-MULTI-REPO.md) | target design | Multi-repo registry, tool identity, and session binding decision; unimplemented. |
-| [`docs/ADR-0002-MULTI-AGENT-ADAPTERS.md`](ADR-0002-MULTI-AGENT-ADAPTERS.md) | target design | Multi-agent platform (DSH / Codex / Antigravity) Core + Ports + Adapters architecture, SSOT consolidation, and GitHub release proposal (Phases 1–4 implemented; Phase 2 server-side confirm and path migration remain). |
+| [`docs/ADR-0002-MULTI-AGENT-ADAPTERS.md`](ADR-0002-MULTI-AGENT-ADAPTERS.md) | target design | Multi-agent platform (DSH / Codex / Antigravity) Core + Ports + Adapters architecture, SSOT consolidation, and GitHub release proposal (Phases 1–4 implemented; Phase 2 server-side confirm and path migration moved to ADR-0003). |
+| [`docs/ADR-0003-BROKER-SEPARATION-AND-STRONG-CONFIRM.md`](ADR-0003-BROKER-SEPARATION-AND-STRONG-CONFIRM.md) | target design | Broker service separation (1A) and server-side strong confirmation via `mmw-tools-auth` browser session (2A); unimplemented. |
 | [`docs/TOOL-NAMING.md`](TOOL-NAMING.md) | living | Tool/operation naming rules; repositories never appear in names; CI enforcement. |
 | [`scripts/doc-map.json`](../scripts/doc-map.json) | manifest | Document-to-source map used by the impact check. |
 

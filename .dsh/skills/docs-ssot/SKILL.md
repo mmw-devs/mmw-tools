@@ -16,7 +16,7 @@ description: 当源码改动触发文档影响检查、需要修改 AGENTS.md �
 - 你发现文档与代码不一致，即使这次没有改源码。
 - 你要判断某条 `Doc-Impact: ... — 无语义变更` 是否成立。
 - 你要调整文档状态标签（`living` / `target design` / `historical`），或把 `target design` 的某部分标为已实现：同步检查 `docs/DOCUMENTATION.md` 的表格与正文里的“尚未实现”清单。
-- 你要为跨模块的产品决策写一份 `docs/ADR-*.md` 提案：用 `target design`，写明被否的选项与尚未实现的部分。
+- 你要为跨模块的产品决策写一份 `docs/ADR-*.md` 提案：用 `target design`，写明被否的选项与尚未实现的部分，并在 `docs/DOCUMENTATION.md` 与 `scripts/doc-map.json` 登记（例如 broker 拆离与服务端强确认见 `docs/ADR-0003-BROKER-SEPARATION-AND-STRONG-CONFIRM.md`）。
 - 你要新增或重命名工具、operation：命名是契约的一部分，先看 [`docs/TOOL-NAMING.md`](../../../docs/TOOL-NAMING.md)。
 - 你要新增或修改 Agent 平台适配层：核对平台适配是否只实现端口、清单与安装器，未复制核心契约、错误码、默认配置或共享 Skill（唯一源在根 `skills/race-ops-ops/SKILL.md`，由构建/打包期打入各平台产物），并同步更新 `scripts/doc-map.json`、版本一致性校验与对应 owning 文档。
 

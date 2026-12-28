@@ -332,6 +332,12 @@
       "sources": []
     },
     {
+      "path": "docs/ADR-0003-BROKER-SEPARATION-AND-STRONG-CONFIRM.md",
+      "status": "target design",
+      "defines": "Broker 拆离（1A）与基于 auth-core 浏览器会话的服务端强确认（2A）决策提案；尚未实现。",
+      "sources": []
+    },
+    {
       "path": "docs/TOOL-NAMING.md",
       "status": "target design",
       "defines": "工具与 operation 的命名规则、仓库不进名字的约束，以及新增仓库/工具时的强制检查。",

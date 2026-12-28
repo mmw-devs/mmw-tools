@@ -181,5 +181,6 @@ WorkspacePort
 
 ### 仍未实现
 
-- 后续独立议题：评估 `dsh-mmw-tools/` 目录路径迁移。
-- 后续安全增强（Phase 2）：broker / 飞书侧服务端强确认（`BrokerServerConfirmPort`），用于补齐“本地进程可读取写凭据绕过本地确认弹窗”的缺口。
+- 以下后续项已转入 [`ADR-0003`](ADR-0003-BROKER-SEPARATION-AND-STRONG-CONFIRM.md) 独立推进：
+  - 评估 `dsh-mmw-tools/` 目录路径迁移与 `broker/` 拆离（1A）；
+  - broker / 飞书侧服务端强确认（`BrokerServerConfirmPort`，2A）。
