@@ -30,7 +30,7 @@ const HELP = `mmw-tools Antigravity 插件安装器
 
 选项:
   --target <dir>            插件安装目录（默认: ~/.gemini/config/plugins/mmw-tools）
-  --workspace <dir>         可选。显式绑定工作区绝对路径（省略时使用 MCP roots 或启动 cwd）
+  --workspace <dir>         可选。显式绑定工作区绝对路径（Antigravity 全局插件默认 cwd 为插件目录且不发送 MCP roots，受管仓库推荐显式指定）
   --data-dir <dir>          可选。独立状态目录（必须为绝对路径）
   --auth-url <url>          可选。覆盖 auth core 地址
   --broker-url <url>        可选。覆盖 broker 地址
@@ -162,7 +162,7 @@ export async function buildInstallPlan(options, deps = {}) {
     skillSource,
     mcpConfig: {
       mcpServers: {
-        "mmw-tools": {
+        mcp: {
           command: execPath,
           args: serverArgs,
         },
@@ -210,10 +210,15 @@ export async function install(argv = process.argv.slice(2), deps = {}) {
     "utf8"
   );
 
-  const cliPath = plan.mcpConfig.mcpServers["mmw-tools"].args[0];
+  const cliPath = plan.mcpConfig.mcpServers.mcp.args[0];
+  const workspaceHint = options.workspace
+    ? ""
+    : `Note: No --workspace was passed. Antigravity launches global plugin MCP servers with cwd set to the plugin directory (unmanaged by default).\n` +
+      `To bind a managed repo, re-run with \`--workspace /path/to/<repo>\` or \`--workspace ~/.mmw-tools/workspaces/<owner>/<repo>\`, or edit ${path.join(plan.target, "mcp_config.json")} (Antigravity hot-reloads MCP servers automatically).\n`;
   out(
     `Installed mmw-tools Antigravity plugin to ${plan.target}\n` +
       `Manage/enable it in Antigravity Customizations / Plugins UI (directory: ${path.basename(plan.target)}).\n` +
+      workspaceHint +
       `Sign in with \`node "${cliPath}" login\` or call \`mmw_tools_status\` for the local auth page URL.\n`
   );
   return plan;

@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "mmw-tools": {
+    "mcp": {
       "command": "node",
       "args": [
         "./runtime/cli.js",

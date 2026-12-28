@@ -35,7 +35,7 @@ node adapters/antigravity/install.mjs
 | 参数 | 说明 |
 |---|---|
 | `--target <abs-dir>` | 可选。插件安装目录，默认 `~/.gemini/config/plugins/mmw-tools` |
-| `--workspace <abs-dir>` | 可选。显式绑定工作区绝对路径（省略时使用 MCP `roots` 或启动 `cwd`） |
+| `--workspace <abs-dir>` | 可选。显式绑定工作区绝对路径（Antigravity 全局插件默认 `cwd` 为插件目录且不发送 MCP `roots`，受管仓库推荐显式指定） |
 | `--data-dir <abs-dir>` | 可选。独立状态目录（必须为绝对路径） |
 | `--auth-url <url>` | 可选。覆盖 auth core 地址 |
 | `--broker-url <url>` | 可选。覆盖 broker 地址 |
@@ -43,6 +43,21 @@ node adapters/antigravity/install.mjs
 | `--dry-run` | 只打印 JSON 安装计划，不写入目标目录 |
 
 安装完成后，在 Antigravity 的 **Customizations / Plugins** 页面确认并启用该插件（若 UI 缓存未刷新，刷新或重启桌面端即可）。
+
+## Antigravity 运行行为与 `--workspace` 绑定
+
+- **MCP 服务命名**：Antigravity 会自动为插件 MCP 服务添加 `<pluginName>_<serverKey>` 前缀。模板 [`mcp_config.json`](mcp_config.json) 使用 key `"mcp"`，因此实际注册的服务名为 `mmw-tools_mcp`（避免出现 `mmw-tools_mmw-tools`）。
+- **默认 `cwd` 与 `unmanaged`**：Antigravity 启动全局插件的 MCP 服务时，默认 `cwd` 为插件安装目录且不通过 MCP `roots` 传递当前打开的工作区。未显式传 `--workspace` 时，`mmw_tools_status` 会按 fail-closed 规则报告 `unmanaged`。
+- **绑定受管仓库示例**：
+  - 已有本地 checkout（仓库已注册且含 `.dsh-mmw-tools.yaml`）：
+    ```sh
+    node install.mjs --workspace /path/to/<repo>
+    ```
+  - 隔离的 `bootstrap` 目录（先绑定，再在会话内调用 `select_repo` 与 `repo_clone` 初始化）：
+    ```sh
+    node install.mjs --workspace "$HOME/.mmw-tools/workspaces/<owner>/<repo>"
+    ```
+- **配置热重载**：直接修改已安装插件目录下的 `mcp_config.json`（如增删或切换 `--workspace`）后，Antigravity 会自动热重载对应的 MCP 服务，无需重启桌面端。
 
 ## 飞书登录与人工确认
 
