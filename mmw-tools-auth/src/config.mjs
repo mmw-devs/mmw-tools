@@ -63,6 +63,7 @@ export function loadConfig(env = process.env, { fetcher = fetch, now = () => Dat
     tenantKey: env.FEISHU_TENANT_KEY.trim(),
     adminOpenId: (env.MMW_ADMIN_OPEN_ID ?? "").trim(),
     bootstrapToken: (env.MMW_BOOTSTRAP_TOKEN ?? "").trim(),
+    brokerSharedSecret: (env.MMW_BROKER_SHARED_SECRET ?? "").trim(),
     scopes: (env.FEISHU_USER_SCOPES ?? "").trim(),
     origin: origin.origin,
     port,
@@ -72,6 +73,11 @@ export function loadConfig(env = process.env, { fetcher = fetch, now = () => Dat
       env.MMW_PLUGIN_TOKEN_TTL_SECONDS,
       7 * 24 * 60 * 60,
       "MMW_PLUGIN_TOKEN_TTL_SECONDS"
+    ),
+    confirmationTtlSeconds: positiveInteger(
+      env.MMW_CONFIRMATION_TTL_SECONDS,
+      300,
+      "MMW_CONFIRMATION_TTL_SECONDS"
     ),
     sessionTtlSeconds: 8 * 60 * 60,
     oauthTtlSeconds: 5 * 60,

@@ -62,7 +62,7 @@ rule source. The unused `repoBinding.pr` block was removed on
 
 ## What the plugin actually checks at runtime
 
-When `mmw_tools_run` starts (post-OAuth), the plugin:
+The drift checker now lives in [`packages/core/src/repo/agents-md-check.ts`](../../packages/core/src/repo/agents-md-check.ts) (called in-process via `lib/core/` in DSH). When `mmw_tools_run` starts (post-OAuth), the plugin:
 
 1. Fetches `AGENTS.md` from the bound repo's `main` branch via the
    GitHub Contents API (`GET /repos/{owner}/{repo}/contents/AGENTS.md`).
@@ -113,9 +113,11 @@ Runtime behavior:
    `repo-policy-missing` / `repo-policy-invalid` /
    `repo-policy-unavailable`; `select_repo` surfaces
    `[mmw_policy_unavailable]` and does not fall back to profile rules.
-3. The plugin writes the merged result into
-   `~/.dsh/mmw-tools-repos.json`; the MCP server reads that cache so
-   preflight/bootstrap/allow/deny match the file.
+3. The DSH adapter writes the merged result into
+   `~/.dsh/mmw-tools-repos.json` and runs tools in-process via `lib/core/` (no
+   separate DSH MCP child). Standalone Codex and Antigravity adapters
+   (`packages/mcp-runtime`) rely on the auth-core registry and broker
+   `.dsh-mmw-tools.yaml` directly without mirroring rules in `cordis.patch.yml`.
 4. The profile `repos`/`repoBinding` block still supplies
    `workingDir`, `tokenFile`, `repoUrl`, and serves as the bootstrap
    default before the first selection. It is no longer the authority

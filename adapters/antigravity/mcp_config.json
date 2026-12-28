@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "mmw-tools": {
+      "command": "node",
+      "args": [
+        "./runtime/cli.js",
+        "serve",
+        "--adapter",
+        "antigravity"
+      ]
+    }
+  }
+}

@@ -9,6 +9,10 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@mmw-devs/mmw-tools-core": ["../packages/core/dist/index.d.ts"]
+    },
     "types": ["node"]
   },
   "include": ["src/**/*", "tests/**/*"],

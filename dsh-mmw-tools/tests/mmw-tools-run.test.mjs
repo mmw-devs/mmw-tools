@@ -17,14 +17,15 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
-const MMW_TOOLS_RUN_DIST = path.join(ROOT, "lib", "agent", "mmw-tools-run.js");
+const MMW_TOOLS_RUN_DIST = path.join(ROOT, "lib", "core", "index.js");
 
 if (!existsSync(MMW_TOOLS_RUN_DIST)) {
   console.error("Run `pnpm build` first.");
   process.exit(2);
 }
 
-const er = await import(pathToFileURL(MMW_TOOLS_RUN_DIST).href);
+const coreMod = await import(pathToFileURL(MMW_TOOLS_RUN_DIST).href);
+const er = { ...coreMod, validateInput: coreMod.validateRunInput, LIMITS: coreMod.RUN_LIMITS };
 
 let pass = 0, fail = 0;
 function ok(label) { pass++; console.log(`  PASS  ${label}`); }

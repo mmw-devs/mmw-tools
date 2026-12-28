@@ -1,65 +1,13 @@
 /**
- * Workspace guard — the plugin's tools belong to ONE repository, so they may
- * only run in a session whose working directory is inside that repository's
- * checkout.
- *
- * Why a session-level guard rather than a profile: a DSH plugin is loaded per
- * PROFILE, and the profile is decided when the process starts. The workspace,
- * by contrast, is chosen per Session and can change mid-session with `cd`. A
- * profile therefore cannot express "this workspace yes, that workspace no"
- * without a second process on a second port. The session's working directory
- * can: the host exposes it synchronously (no filesystem I/O) through the
- * `workingDirectory` service, and every `tools/pre-execute` execution carries
- * the calling `agent` — so `workingDirectory.get(exec.agent.session)` is the
- * exact answer to "where is the session that is calling this tool?".
- *
- * The check runs on EVERY call rather than once at agent creation, because the
- * agent can `cd` in and out of the repository directory during a session.
- *
- * Ordering note: this listener is installed BEFORE the Feishu policy gate. A
- * call from the wrong workspace is refused for the workspace reason, without
- * an auth round trip and without the misleading "飞书授权不可用" message.
- *
- * Two exceptions are deliberate: `mmw_tools_status` is a diagnostic that must
- * work anywhere, and `repo_clone` may create the checkout while its root has
- * no `.git`. Both are narrow; all other business tools obey the workspace rule.
+ * DSH workspace guard adapter over core `isInsidePath` and `WorkspaceMode`.
  */
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { isMmwTool } from "./tool-map.js";
-import { isInsidePath } from "./workspace-mode.js";
+import { isInsidePath, isMmwToolName, } from "../core/index.js";
 export { isInsidePath };
-/**
- * Diagnostic tool that must work from any session, including one outside the
- * checkout. It reports auth/binding state; refusing it there would hide the
- * very reason the other tools are unavailable.
- */
 const STATUS_TOOL = "mmw_tools_status";
-/**
- * The only tool allowed to run before the checkout exists. `repo_clone` is the
- * bootstrap operation: the first session has to be able to create the checkout
- * it will later work in. The exception is narrow — outside the root and only
- * while the root has no `.git` — so a live checkout is never cloned over from
- * an unrelated workspace.
- */
 const BOOTSTRAP_TOOL = "mcp__mmw-tools__repo_clone";
-/**
- * Selecting a repository is how a bootstrap workspace becomes managed, so it
- * must be callable before the mode is `managed`. The tool itself still refuses
- * workspaces it cannot claim.
- */
 const SELECT_REPO_TOOL = "mcp__mmw-tools__select_repo";
-/**
- * True when `child` is `parent` itself or lives underneath it — see
- * {@link isInsidePath} in `workspace-mode.ts`, which canonicalizes symlinks and
- * case on case-insensitive filesystems before comparing. Re-exported here
- * because this module was the historical home of the check.
- */
-/**
- * True only for the bootstrap call: `repo_clone`, from outside the bound
- * checkout, while that checkout's primary root has no `.git`. Once a live
- * checkout exists, the normal workspace rule applies again.
- */
 export function isBootstrapCall(name, cwd, roots) {
     if (name !== BOOTSTRAP_TOOL)
         return false;
@@ -72,7 +20,6 @@ export function isBootstrapCall(name, cwd, roots) {
         return false;
     return !existsSync(path.join(root, ".git"));
 }
-/** Pure decision, exported so the policy can be tested without a host. */
 export function shouldAllowWorkspace(cwd, roots, onUnavailable = "deny") {
     if (cwd === undefined || cwd.length === 0) {
         return onUnavailable === "deny"
@@ -90,7 +37,6 @@ export function shouldAllowWorkspace(cwd, roots, onUnavailable = "deny") {
         reason: `mmw-tools 只在绑定仓库的工作区可用（当前会话目录：${cwd}；允许：${allowed}）`,
     };
 }
-/** Resolve a cordis service without assuming it is declared or ready. */
 function lookupService(scope, name) {
     if (scope === undefined || scope === null)
         return undefined;
@@ -102,7 +48,7 @@ function lookupService(scope, name) {
                 return viaGet;
         }
         catch {
-            // A declared-but-not-ready service throws on access; fall through.
+            /* fall through */
         }
     }
     try {
@@ -111,11 +57,10 @@ function lookupService(scope, name) {
             return direct;
     }
     catch {
-        // The getter threw for the same reason; there is nothing left to try.
+        /* unavailable */
     }
     return undefined;
 }
-/** Warn at most once per distinct message. */
 function onceWarn(logger) {
     const seen = new Set();
     return (message) => {
@@ -125,14 +70,6 @@ function onceWarn(logger) {
         logger.warn(message);
     };
 }
-/**
- * Read the session's committed working directory for one execution.
- *
- * The agent-scoped context is preferred (services can be layered per agent);
- * the plugin's own context is the fallback. Returns undefined — never throws —
- * when the host has no `workingDirectory` service, because a profile that does
- * not mount it must not take the plugin down.
- */
 function makeWorkingDirectoryReader(ctx, logger) {
     const warn = onceWarn(logger);
     return (exec) => {
@@ -160,11 +97,6 @@ function makeWorkingDirectoryReader(ctx, logger) {
         }
     };
 }
-/**
- * Read the session directory without logging. Used by status/select_repo,
- * which need the same path the guard sees but must work outside a managed
- * workspace.
- */
 export function readSessionWorkingDirectory(ctx, exec) {
     const agent = exec?.agent;
     const session = agent?.session;
@@ -184,13 +116,6 @@ export function readSessionWorkingDirectory(ctx, exec) {
         return undefined;
     }
 }
-/**
- * Install the guard as a `tools/pre-execute` waterfall listener.
- *
- * Only the plugin's own tools are inspected; every other tool in the session
- * goes straight to the host's `next()`. This plugin has no authority over the
- * host's standard tools, and denying them is the very bug this release fixes.
- */
 export function installWorkspaceGuard(ctx, opts) {
     if (opts.enabled === false)
         return () => { };
@@ -204,11 +129,8 @@ export function installWorkspaceGuard(ctx, opts) {
     try {
         const disposer = on.call(ctx, "tools/pre-execute", async (exec, next) => {
             const name = exec?.name;
-            if (typeof name !== "string" || !isMmwTool(name))
+            if (typeof name !== "string" || !isMmwToolName(name))
                 return next();
-            // Status is a diagnostic surface, and select_repo is how a bootstrap
-            // workspace becomes managed. Both must remain callable from a
-            // workspace that is not managed yet.
             if (name === STATUS_TOOL || name === SELECT_REPO_TOOL)
                 return next();
             if (opts.modeOf) {

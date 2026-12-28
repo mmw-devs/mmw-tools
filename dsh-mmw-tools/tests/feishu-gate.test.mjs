@@ -6,10 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { FeishuAuth, FeishuAuthError } from "../lib/auth/feishu-auth.js";
-import { PolicyGate, installToolGate } from "../lib/gate/gate.js";
-import { TOOL_MAP, isMmwTool } from "../lib/gate/tool-map.js";
-import { currentRunId } from "../lib/util/run-context.js";
+import { FeishuAuth, FeishuAuthError, currentRunId } from "../lib/core/index.js";
+import { PolicyGate, TOOL_MAP, installToolGate, isMmwTool } from "../lib/gate/gate.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..");

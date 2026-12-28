@@ -39,18 +39,17 @@
     "node": "^22.19.0 || >=24.0.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "build:client": "tsc -p tsconfig.client.json && node scripts/build-client.mjs",
-    "build:all": "pnpm build && pnpm build:client",
-    "watch": "tsc -p tsconfig.build.json --watch",
-    "typecheck": "tsc --noEmit",
-    "test": "node tests/skills.test.mjs && node tests/client-bundle.test.mjs && node tests/bundle-apply.test.mjs && node tests/feishu-gate.test.mjs && node tests/repo-selection.test.mjs && node tests/workspace-guard.test.mjs && node tests/workspace-mode.test.mjs && node tests/routes-integration.test.mjs && node tests/mmw-tools-run.test.mjs && node tests/audit.test.mjs && node tests/github-app.test.mjs && node tests/session-store.test.mjs && node tests/broker-client.test.mjs && node tests/broker-auth.test.mjs && node broker/tests/core.test.mjs && node broker/tests/read-cache.test.mjs && node broker/tests/server.test.mjs",
-    "test:smoke": "node mcp-server/tests/tools-list.test.mjs",
+    "build": "node scripts/build-host.mjs",
+    "build:client": "node node_modules/typescript/bin/tsc -p tsconfig.client.json && node scripts/build-client.mjs",
+    "build:all": "node scripts/build-host.mjs && node node_modules/typescript/bin/tsc -p tsconfig.client.json && node scripts/build-client.mjs",
+    "watch": "node node_modules/typescript/bin/tsc -p tsconfig.build.json --watch",
+    "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
+    "test": "node tests/skills.test.mjs && node tests/client-bundle.test.mjs && node tests/bundle-apply.test.mjs && node tests/feishu-gate.test.mjs && node tests/repo-selection.test.mjs && node tests/workspace-guard.test.mjs && node tests/workspace-mode.test.mjs && node tests/routes-integration.test.mjs && node tests/mmw-tools-run.test.mjs && node tests/audit.test.mjs && node tests/github-app.test.mjs && node tests/session-store.test.mjs && node tests/broker-client.test.mjs && node tests/broker-auth.test.mjs",
     "test:integration": "node tests/integration-git.test.mjs",
     "check:namespace": "node scripts/check-namespace-consistency.mjs",
     "check:pack": "node scripts/check-pack-contents.mjs",
-    "check": "pnpm typecheck && pnpm check:namespace && pnpm test && pnpm check:pack",
-    "prepublishOnly": "pnpm build:all"
+    "check": "node node_modules/typescript/bin/tsc --noEmit && node scripts/check-namespace-consistency.mjs && node tests/skills.test.mjs && node tests/client-bundle.test.mjs && node tests/bundle-apply.test.mjs && node tests/feishu-gate.test.mjs && node tests/repo-selection.test.mjs && node tests/workspace-guard.test.mjs && node tests/workspace-mode.test.mjs && node tests/routes-integration.test.mjs && node tests/mmw-tools-run.test.mjs && node tests/audit.test.mjs && node tests/github-app.test.mjs && node tests/session-store.test.mjs && node tests/broker-client.test.mjs && node tests/broker-auth.test.mjs && node scripts/check-pack-contents.mjs",
+    "prepublishOnly": "node scripts/build-host.mjs && node node_modules/typescript/bin/tsc -p tsconfig.client.json && node scripts/build-client.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
@@ -59,9 +58,6 @@
     "@deepseek-ai/dsh-tools": ">=0.1.5-rc.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
-  },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.12.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.0.4",
@@ -77,14 +73,12 @@
   },
   "files": [
     "lib",
-    "mcp-server",
     "cordis.patch.yml",
     "scripts",
     "docs",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE",
-    "skills"
+    "LICENSE"
   ],
   "keywords": [
     "dsh",

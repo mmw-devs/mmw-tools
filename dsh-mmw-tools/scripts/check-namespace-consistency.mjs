@@ -1,29 +1,29 @@
 #!/usr/bin/env node
-// scripts/check-namespace-consistency.mjs
-//
-// Verifies that the plugin's identifier strings agree across:
-//   - cordis.patch.yml     (- id: and name:)
-//   - src/const.ts         (PLUGIN_ID and PLUGIN_DISPLAY_NAME)
-//   - mcp-server/src/index.ts (Server.serverInfo.name)
-//   - package.json         (top-level `name` field)
-//
-// Run: node scripts/check-namespace-consistency.mjs
-//
-// Exits 0 if every check passes; non-zero with a diagnostic if not.
-// Wired into package.json as `pnpm check:namespace`.
-
+/**
+ * Verifies namespace and single-version SSOT consistency across:
+ *   - root package.json                    (authoritative version)
+ *   - packages/core/package.json           (version)
+ *   - packages/core/src/constants.ts       (CORE_VERSION, PLUGIN_ID, TOOL_NAMESPACE)
+ *   - packages/mcp-runtime/package.json    (version)
+ *   - dsh-mmw-tools/package.json           (name, version)
+ *   - dsh-mmw-tools/cordis.patch.yml       (- id:, name:)
+ *   - dsh-mmw-tools/src/const.ts           (PLUGIN_DISPLAY_NAME)
+ *   - dsh-mmw-tools/lib/client.js          (__ModuleLoader__ id)
+ *   - adapters/codex/.codex-plugin/plugin.json (name, version, skills)
+ *   - .agents/plugins/marketplace.json     (plugins[0].name, source.path)
+ *   - adapters/antigravity/plugin.json     (name, version, allowed keys, suggestedPrompts)
+ */
 import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(__dirname, "..");
+const DSH_ROOT = path.resolve(__dirname, "..");
+const REPO_ROOT = path.resolve(DSH_ROOT, "..");
 
-/** Read a TS file as text and extract every `export const X = "..."` literal. */
 function readConstExports(file) {
   if (!existsSync(file)) return {};
   const src = readFileSync(file, "utf8");
-  /** @type {Record<string,string>} */
   const out = {};
   const re = /export const (\w+)\s*=\s*"([^"]*)"/g;
   for (let m; (m = re.exec(src)); ) {
@@ -32,7 +32,6 @@ function readConstExports(file) {
   return out;
 }
 
-/** Read cordis.patch.yml and pull out the first `- id:` and `name:` after it. */
 function readCordisPatch(file) {
   if (!existsSync(file)) return { id: null, name: null };
   const text = readFileSync(file, "utf8");
@@ -45,121 +44,138 @@ function readCordisPatch(file) {
   };
 }
 
-/** Read package.json's top-level `name`. */
-function readPackageName(file) {
+function readJson(file) {
   if (!existsSync(file)) return null;
-  const pkg = JSON.parse(readFileSync(file, "utf8"));
-  return typeof pkg.name === "string" ? pkg.name : null;
+  return JSON.parse(readFileSync(file, "utf8"));
 }
 
-/** Read package.json's top-level `version`. */
-function readPackageVersion(file) {
-  if (!existsSync(file)) return null;
-  const pkg = JSON.parse(readFileSync(file, "utf8"));
-  return typeof pkg.version === "string" ? pkg.version : null;
-}
-
-/**
- * Read MCP server's `Server({ name: ..., version: ... })` literal.
- * Accepts either string literals or const references exported from the
- * same package (e.g. `name: PLUGIN_DISPLAY_NAME`).
- */
-function readMcpServerInfo(file, localConsts) {
-  if (!existsSync(file)) return { name: null, version: null };
-  const src = readFileSync(file, "utf8");
-  const m = src.match(
-    /new\s+Server\(\s*\{\s*name:\s*(?:"([^"]*)"|(\w+))\s*,\s*version:\s*(?:"([^"]*)"|(\w+))/
-  );
-  if (!m) return { name: null, version: null };
-  const nameRaw = m[1] ?? (m[2] ? localConsts[m[2]] ?? m[2] : null);
-  const versionRaw = m[3] ?? (m[4] ? localConsts[m[4]] ?? m[4] : null);
-  return { name: nameRaw, version: versionRaw };
-}
-
-const files = {
-  cordis: path.join(ROOT, "cordis.patch.yml"),
-  constTs: path.join(ROOT, "src", "const.ts"),
-  mcpConstTs: path.join(ROOT, "mcp-server", "src", "const.ts"),
-  mcpSrc: path.join(ROOT, "mcp-server", "src", "index.ts"),
-  bundlePkg: path.join(ROOT, "package.json"),
-  mcpPkg: path.join(ROOT, "mcp-server", "package.json"),
-  clientJs: path.join(ROOT, "lib", "client.js"),
-};
-
-const cordis = readCordisPatch(files.cordis);
-const consts = readConstExports(files.constTs);
-const mcpConsts = readConstExports(files.mcpConstTs);
-const mcpInfo = readMcpServerInfo(files.mcpSrc, mcpConsts);
-const bundleName = readPackageName(files.bundlePkg);
-const mcpName = readPackageName(files.mcpPkg);
-const mcpVersion = readPackageVersion(files.mcpPkg);
-
-/** True if lib/client.js exists AND registers an id matching
- *  `dsh-mmw-tools` via __ModuleLoader__. */
 function clientBundleShapeOk(file, pluginId) {
   if (!existsSync(file)) return null;
   const src = readFileSync(file, "utf8");
-  const loaderBody = src.match(
-    /window\.__ModuleLoader__\.load\(\s*\{([^}]+)\}/
-  );
+  const loaderBody = src.match(/window\.__ModuleLoader__\.load\(\s*\{([^}]+)\}/);
   if (!loaderBody) return false;
   return new RegExp(`id:\\s*["']${pluginId}["']`).test(loaderBody[1]);
 }
 
+const rootPkg = readJson(path.join(REPO_ROOT, "package.json"));
+const corePkg = readJson(path.join(REPO_ROOT, "packages", "core", "package.json"));
+const mcpRuntimePkg = readJson(path.join(REPO_ROOT, "packages", "mcp-runtime", "package.json"));
+const dshPkg = readJson(path.join(DSH_ROOT, "package.json"));
+const codexPlugin = readJson(path.join(REPO_ROOT, "adapters", "codex", ".codex-plugin", "plugin.json"));
+const marketplace = readJson(path.join(REPO_ROOT, ".agents", "plugins", "marketplace.json"));
+const antigravityPlugin = readJson(path.join(REPO_ROOT, "adapters", "antigravity", "plugin.json"));
+const coreConsts = readConstExports(path.join(REPO_ROOT, "packages", "core", "src", "constants.ts"));
+const dshConsts = readConstExports(path.join(DSH_ROOT, "src", "const.ts"));
+const cordis = readCordisPatch(path.join(DSH_ROOT, "cordis.patch.yml"));
+
+const ANTIGRAVITY_ALLOWED_KEYS = new Set([
+  "name",
+  "description",
+  "logo",
+  "suggestedPrompts",
+  "displayName",
+  "version",
+  "author",
+  "homepage",
+  "repository",
+  "disabled",
+]);
+const antigravityUnknownKeys = antigravityPlugin
+  ? Object.keys(antigravityPlugin).filter((k) => !ANTIGRAVITY_ALLOWED_KEYS.has(k))
+  : ["<missing>"];
+
+const expectedVersion = rootPkg?.version ?? null;
 const checks = [
   {
-    label: "cordis.patch.yml `- id:` matches src/const.ts PLUGIN_ID",
+    label: "cordis.patch.yml `- id:` matches core PLUGIN_ID",
     actual: cordis.id,
-    expected: consts.PLUGIN_ID,
+    expected: coreConsts.PLUGIN_ID,
   },
   {
-    label: "cordis.patch.yml `name:` matches src/const.ts PLUGIN_DISPLAY_NAME",
+    label: "cordis.patch.yml `name:` matches dsh src/const.ts PLUGIN_DISPLAY_NAME",
     actual: cordis.name,
-    expected: consts.PLUGIN_DISPLAY_NAME,
+    expected: dshConsts.PLUGIN_DISPLAY_NAME,
   },
   {
-    label: "package.json `name` matches src/const.ts PLUGIN_DISPLAY_NAME",
-    actual: bundleName,
-    expected: consts.PLUGIN_DISPLAY_NAME,
+    label: "dsh package.json `name` matches PLUGIN_DISPLAY_NAME",
+    actual: dshPkg?.name ?? null,
+    expected: dshConsts.PLUGIN_DISPLAY_NAME,
   },
   {
-    label: "mcp-server package.json `name` is `dsh-mmw-tools-mcp`",
-    actual: mcpName,
-    expected: "dsh-mmw-tools-mcp",
+    label: "core TOOL_NAMESPACE starts with mcp__<PLUGIN_ID>__",
+    actual: coreConsts.TOOL_NAMESPACE,
+    expected: `mcp__${coreConsts.PLUGIN_ID}__`,
   },
   {
-    // The MCP package carries its own version (it ships inside the bundle but
-    // is a separate pnpm project). Two copies of one number: the constant is
-    // what `serverInfo.version` reports, the package.json is what tooling
-    // reads. Nothing used to compare them.
-    label: "mcp-server package.json `version` matches mcp-server PLUGIN_VERSION",
-    actual: mcpVersion,
-    expected: mcpConsts.PLUGIN_VERSION,
+    label: "packages/core package.json version matches root package.json",
+    actual: corePkg?.version ?? null,
+    expected: expectedVersion,
   },
   {
-    label: "mcp-server Server.serverInfo.version reports PLUGIN_VERSION",
-    actual: mcpInfo.version,
-    expected: mcpConsts.PLUGIN_VERSION,
+    label: "packages/core CORE_VERSION matches root package.json",
+    actual: coreConsts.CORE_VERSION ?? null,
+    expected: expectedVersion,
   },
   {
-    label: "mcp-server Server.serverInfo.name matches PLUGIN_DISPLAY_NAME",
-    actual: mcpInfo.name,
-    expected: consts.PLUGIN_DISPLAY_NAME,
+    label: "packages/mcp-runtime package.json version matches root package.json",
+    actual: mcpRuntimePkg?.version ?? null,
+    expected: expectedVersion,
   },
   {
-    label: "src/const.ts PLUGIN_NAMESPACE starts with mcp__<PLUGIN_ID>__",
-    actual: consts.PLUGIN_NAMESPACE,
-    expected: `mcp__${consts.PLUGIN_ID}__`,
-  },
-  {
-    label:
-      "mcp-server/src/const.ts PLUGIN_DISPLAY_NAME matches src/const.ts",
-    actual: mcpConsts.PLUGIN_DISPLAY_NAME,
-    expected: consts.PLUGIN_DISPLAY_NAME,
+    label: "dsh-mmw-tools package.json version matches root package.json",
+    actual: dshPkg?.version ?? null,
+    expected: expectedVersion,
   },
   {
     label: "lib/client.js exists and registers id=dsh-mmw-tools",
-    actual: clientBundleShapeOk(files.clientJs, "dsh-mmw-tools"),
+    actual: clientBundleShapeOk(path.join(DSH_ROOT, "lib", "client.js"), "dsh-mmw-tools"),
+    expected: true,
+  },
+  {
+    label: "adapters/codex/.codex-plugin/plugin.json name matches PLUGIN_ID",
+    actual: codexPlugin?.name ?? null,
+    expected: coreConsts.PLUGIN_ID,
+  },
+  {
+    label: "adapters/codex/.codex-plugin/plugin.json version matches root package.json",
+    actual: codexPlugin?.version ?? null,
+    expected: expectedVersion,
+  },
+  {
+    label: "adapters/codex/.codex-plugin/plugin.json skills points to ./skills/",
+    actual: codexPlugin?.skills ?? null,
+    expected: "./skills/",
+  },
+  {
+    label: ".agents/plugins/marketplace.json plugins[0].name matches PLUGIN_ID",
+    actual: marketplace?.plugins?.[0]?.name ?? null,
+    expected: coreConsts.PLUGIN_ID,
+  },
+  {
+    label: ".agents/plugins/marketplace.json plugins[0].source.path points to ./adapters/codex",
+    actual: marketplace?.plugins?.[0]?.source?.path ?? null,
+    expected: "./adapters/codex",
+  },
+  {
+    label: "adapters/antigravity/plugin.json name matches PLUGIN_ID",
+    actual: antigravityPlugin?.name ?? null,
+    expected: coreConsts.PLUGIN_ID,
+  },
+  {
+    label: "adapters/antigravity/plugin.json version matches root package.json",
+    actual: antigravityPlugin?.version ?? null,
+    expected: expectedVersion,
+  },
+  {
+    label: "adapters/antigravity/plugin.json uses only allowed top-level keys",
+    actual: antigravityUnknownKeys.length,
+    expected: 0,
+  },
+  {
+    label: "adapters/antigravity/plugin.json has at most 3 suggestedPrompts",
+    actual: Array.isArray(antigravityPlugin?.suggestedPrompts)
+      ? antigravityPlugin.suggestedPrompts.length <= 3
+      : true,
     expected: true,
   },
 ];
@@ -167,8 +183,7 @@ const checks = [
 let pass = 0;
 let fail = 0;
 for (const c of checks) {
-  const ok = c.actual === c.expected;
-  if (ok) {
+  if (c.actual === c.expected) {
     pass++;
     console.log(`  PASS  ${c.label}`);
   } else {
@@ -180,12 +195,4 @@ for (const c of checks) {
 }
 
 console.log(`\n${pass} pass, ${fail} fail`);
-
-if (fail > 0) {
-  console.error(
-    "\nFix the discrepancies. The plugin's identifier strings must be\n" +
-      "edited in src/const.ts FIRST, then propagated to the matching\n" +
-      "field in cordis.patch.yml, package.json, and mcp-server/src/index.ts."
-  );
-  process.exit(1);
-}
+if (fail > 0) process.exit(1);

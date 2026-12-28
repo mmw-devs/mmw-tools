@@ -20,6 +20,12 @@
 > 人工/legacy 入口。下面的 GitHub 往返图仅用于理解历史路径。
 > 2026-12-19 补记：PR 工具不再调用 `gh` CLI；有 broker 凭据时走 broker，否则走
 > GitHub REST API（需要 installation token）。状态机本身不因这两种传输路径变化。
+> 2026-12-28 补记：核心执行与门禁已抽离至 `packages/core/`，DSH 适配器改为进程内
+> 直接调用 `lib/core/`（不再拉起独立 MCP 子进程，因此第 6 节 Transport 子状态机不再
+> 适用于 DSH）；Codex / Antigravity 等独立宿主通过 `packages/mcp-runtime/` 单进程
+> MCP server 接入。`requiresConfirmation` 已进入 `contracts/tools.json`，人工确认
+> 通过平台无关的 `ConfirmationPort` 解耦，目标架构见
+> [`docs/ADR-0002-MULTI-AGENT-ADAPTERS.md`](docs/ADR-0002-MULTI-AGENT-ADAPTERS.md)。
 > 2026-11-12 补记：状态投影（`mmw_tools_status` / 面板）必须先 mint 当前仓库令牌
 > 再读视图；installation token 缓存命中时也要重写 `write-auth`，否则重新登录后
 > 的写操作会继续沿用旧身份的凭据。

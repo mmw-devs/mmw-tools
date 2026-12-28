@@ -16,7 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const LIB = path.resolve(__dirname, "..", "lib", "auth", "github-app.js");
+const LIB = path.resolve(__dirname, "..", "lib", "core", "index.js");
 const { mintAppJwt, createInstallationToken, InstallationTokenCache, GithubAppError } =
   await import(pathToFileURL(LIB).href);
 

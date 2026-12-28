@@ -103,10 +103,11 @@
       "status": "living",
       "defines": "runId 传播、审计事件与 trace 存储决策。",
       "sources": [
-        "dsh-mmw-tools/src/util/**",
+        "packages/core/src/util/**",
+        "packages/core/src/gate/**",
+        "packages/core/src/runtime/**",
         "dsh-mmw-tools/src/gate/**",
-        "dsh-mmw-tools/src/index.ts",
-        "dsh-mmw-tools/mcp-server/src/**"
+        "dsh-mmw-tools/src/index.ts"
       ]
     },
     {
@@ -133,8 +134,9 @@
       "defines": "授权层为何如此设计：决策、边界与已知缺口。",
       "sources": [
         "mmw-tools-auth/src/**",
+        "packages/core/src/auth/**",
+        "packages/core/src/gate/**",
         "dsh-mmw-tools/src/gate/**",
-        "dsh-mmw-tools/src/auth/**",
         "dsh-mmw-tools/src/index.ts"
       ]
     },
@@ -143,10 +145,11 @@
       "status": "target design",
       "defines": "auth、policy、transport 的目标状态机；不是已交付行为。",
       "sources": [
+        "packages/core/src/auth/**",
+        "packages/core/src/gate/**",
+        "packages/core/src/util/run-context.ts",
         "dsh-mmw-tools/src/gate/**",
-        "dsh-mmw-tools/src/auth/**",
-        "dsh-mmw-tools/src/index.ts",
-        "dsh-mmw-tools/src/util/run-context.ts"
+        "dsh-mmw-tools/src/index.ts"
       ]
     },
     {
@@ -213,7 +216,7 @@
       "defines": "谁负责保持 race-ops AGENTS.md 与 cordis.patch.yml 同步。",
       "sources": [
         "dsh-mmw-tools/cordis.patch.yml",
-        "dsh-mmw-tools/src/agents-md-check.ts"
+        "packages/core/src/repo/agents-md-check.ts"
       ]
     },
     {
@@ -228,9 +231,11 @@
     {
       "path": "dsh-mmw-tools/docs/PUBLISHING.md",
       "status": "living",
-      "defines": "发布清单与分发渠道。",
+      "defines": "发布清单、多平台 GitHub Release 流程与分发渠道。",
       "sources": [
-        "dsh-mmw-tools/package.json"
+        "dsh-mmw-tools/package.json",
+        "scripts/package-adapters.mjs",
+        ".github/workflows/release.yml"
       ]
     },
     {
@@ -252,14 +257,55 @@
       "sources": [
         "dsh-mmw-tools/package.json",
         "dsh-mmw-tools/tests/**",
-        "dsh-mmw-tools/mcp-server/tests/**"
+        "packages/core/tests/**",
+        "packages/mcp-runtime/tests/**"
       ]
     },
     {
-      "path": "dsh-mmw-tools/skills/race-ops-ops/SKILL.md",
+      "path": "skills/race-ops-ops/SKILL.md",
       "status": "living",
-      "defines": "race-ops-ops skill 的操作说明。",
+      "defines": "race-ops-ops 共享 skill 的操作说明（单一源，打包给各平台）。",
       "sources": []
+    },
+    {
+      "path": "adapters/codex/README.md",
+      "status": "living",
+      "defines": "Codex 适配层的安装、参数、登录与确认模式说明。",
+      "sources": [
+        "adapters/codex/.codex-plugin/plugin.json",
+        "adapters/codex/install.mjs",
+        ".agents/plugins/marketplace.json",
+        "scripts/package-adapters.mjs"
+      ]
+    },
+    {
+      "path": "adapters/codex/skills/mmw-tools-setup/SKILL.md",
+      "status": "living",
+      "defines": "Codex 接入引导 skill：安装器、方案 C 登录与确认流程。",
+      "sources": [
+        "adapters/codex/install.mjs",
+        "packages/mcp-runtime/src/cli.ts"
+      ]
+    },
+    {
+      "path": "adapters/antigravity/README.md",
+      "status": "living",
+      "defines": "Antigravity 适配层的安装、参数、登录与确认模式说明。",
+      "sources": [
+        "adapters/antigravity/plugin.json",
+        "adapters/antigravity/mcp_config.json",
+        "adapters/antigravity/install.mjs",
+        "scripts/package-adapters.mjs"
+      ]
+    },
+    {
+      "path": "adapters/antigravity/rules/AGENTS.md",
+      "status": "living",
+      "defines": "Antigravity 插件加载的精简规则指针与安全纪律。",
+      "sources": [
+        "adapters/antigravity/plugin.json",
+        "adapters/antigravity/mcp_config.json"
+      ]
     },
     {
       "path": "docs/CONFORMANCE.md",
@@ -280,12 +326,26 @@
       "sources": []
     },
     {
+      "path": "docs/ADR-0002-MULTI-AGENT-ADAPTERS.md",
+      "status": "target design",
+      "defines": "多 Agent 平台（DSH / Codex / Antigravity）适配的 Core + Ports + Adapters 架构、确认门解耦、SSOT 收口与 GitHub 发布决策提案；尚未实现。",
+      "sources": []
+    },
+    {
+      "path": "docs/ADR-0003-BROKER-SEPARATION-AND-STRONG-CONFIRM.md",
+      "status": "target design",
+      "defines": "Broker 拆离（1A）与基于 auth-core 浏览器会话的服务端强确认（2A）决策提案；尚未实现。",
+      "sources": []
+    },
+    {
       "path": "docs/TOOL-NAMING.md",
       "status": "target design",
       "defines": "工具与 operation 的命名规则、仓库不进名字的约束，以及新增仓库/工具时的强制检查。",
       "sources": [
         "contracts/tools.json",
         "scripts/check-contracts.mjs",
+        "packages/core/src/contract/**",
+        "packages/core/src/gate/**",
         "dsh-mmw-tools/src/gate/**",
         "dsh-mmw-tools/src/index.ts"
       ]
@@ -307,6 +367,15 @@
         "mmw-tools-auth/deploy/*.sh",
         "mmw-tools-auth/deploy/*.conf",
         "mmw-tools-auth/deploy/systemd/**"
+      ]
+    },
+    {
+      "path": "mmw-tools-broker/README.md",
+      "status": "living",
+      "defines": "独立 GitHub App token broker 服务的职责、环境变量、测试与部署入口。",
+      "sources": [
+        "mmw-tools-broker/*.mjs",
+        "mmw-tools-broker/deploy/**"
       ]
     }
   ]

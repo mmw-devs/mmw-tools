@@ -40,8 +40,7 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
-const TOOLS = path.join(ROOT, "mcp-server", "dist", "tools");
-const GUARD = path.join(ROOT, "mcp-server", "dist", "guard.js");
+const CORE = path.join(ROOT, "lib", "core", "index.js");
 
 // A CI runner has no global git identity, so `git commit` inside the
 // cloned fixture would fail with "Please tell me who you are". Setting
@@ -80,14 +79,16 @@ if (!toolsCanRun()) {
   process.exit(0);
 }
 
-const repoStatus = (await import(pathToFileURL(path.join(TOOLS, "repo-status.js")).href)).repoStatus;
-const repoClone = (await import(pathToFileURL(path.join(TOOLS, "repo-clone.js")).href)).repoClone;
-const repoPull = (await import(pathToFileURL(path.join(TOOLS, "repo-pull.js")).href)).repoPull;
-const repoRead = (await import(pathToFileURL(path.join(TOOLS, "repo-read.js")).href)).repoRead;
-const repoSearch = (await import(pathToFileURL(path.join(TOOLS, "repo-search.js")).href)).repoSearch;
-const repoEdit = (await import(pathToFileURL(path.join(TOOLS, "repo-edit.js")).href)).repoEdit;
-const prCreate = (await import(pathToFileURL(path.join(TOOLS, "pr-create.js")).href)).prCreate;
-const { GithubRefusedError } = await import(pathToFileURL(GUARD).href);
+const {
+  repoStatus,
+  repoClone,
+  repoPull,
+  repoRead,
+  repoSearch,
+  repoEdit,
+  prCreate,
+  GithubRefusedError,
+} = await import(pathToFileURL(CORE).href);
 
 /* ============================================================== */
 /*  Harness                                                        */

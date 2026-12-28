@@ -25,6 +25,22 @@ const memberId = (tenant, openId) => sha256(`${tenant}:${openId}`);
 const iso = (ms) => new Date(ms).toISOString();
 const REPO_PART = /^[A-Za-z0-9_.-]{1,100}$/;
 const BRANCH = /^[A-Za-z0-9._/-]{1,200}$/;
+const CONFIRM_NEXT_RE = /^\/confirm\/[A-Za-z0-9_-]{16,128}$/;
+const PARAMS_HASH_RE = /^[0-9a-f]{64}$/;
+const REPO_KEY_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+
+function safeNextPath(value) {
+  return typeof value === "string" && CONFIRM_NEXT_RE.test(value) ? value : undefined;
+}
+
+function sanitizeSummary(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const text = JSON.stringify(value);
+  if (Buffer.byteLength(text, "utf8") > 4 * 1024) {
+    throw new AppError(400, "mmw_confirmation_invalid", "确认摘要过大");
+  }
+  return JSON.parse(text);
+}
 
 function repoText(value, field, { max = 200 } = {}) {
   if (typeof value !== "string" || value.trim().length === 0 || value.length > max) {
@@ -98,7 +114,7 @@ export class Auth {
 
   /* ---------------- login ---------------- */
 
-  startLogin({ mode = "plugin", bootstrap = false } = {}) {
+  startLogin({ mode = "plugin", bootstrap = false, nextPath } = {}) {
     const loginId = randomToken(24);
     const pollSecret = randomToken(32);
     const verifier = randomToken(32);
@@ -111,6 +127,7 @@ export class Auth {
       status: "pending",
       mode,
       bootstrap,
+      nextPath: safeNextPath(nextPath),
       createdAt,
       expiresAt,
     };
@@ -144,8 +161,8 @@ export class Auth {
     };
   }
 
-  startBrowserSession({ bootstrap = false } = {}) {
-    const started = this.startLogin({ mode: "browser", bootstrap });
+  startBrowserSession({ bootstrap = false, nextPath } = {}) {
+    const started = this.startLogin({ mode: "browser", bootstrap, nextPath });
     const browser = this.beginBrowser(started.loginId);
     return { ...browser, loginId: started.loginId, expiresAt: started.expiresAt };
   }
@@ -287,6 +304,7 @@ export class Auth {
     return {
       mode: "browser",
       member,
+      nextPath: safeNextPath(tx.nextPath),
       session: { token: sessionToken, csrf, expiresAt: sessionExpiresAt },
     };
   }
@@ -652,6 +670,202 @@ export class Auth {
       .filter((grant) => grant.repoKey === repo.key)
       .map((grant) => grant.role);
     return this.policy.routeTable(member, this.policyRevision(), 60, { repo: repo.key, roles });
+  }
+
+  /* ---------------- strong confirmations ---------------- */
+
+  createConfirmation(member, input = {}) {
+    const operationId = String(input.operationId ?? "").trim();
+    if (!this.policy.requiresConfirmation(operationId)) {
+      throw new AppError(400, "mmw_confirmation_unsupported", "该操作未配置为需要强确认");
+    }
+    const repo = String(input.repo ?? "").trim().toLowerCase();
+    if (!REPO_KEY_RE.test(repo)) {
+      throw new AppError(400, "mmw_confirmation_invalid", "repo 格式无效");
+    }
+    const paramsHash = String(input.paramsHash ?? "").trim();
+    if (!PARAMS_HASH_RE.test(paramsHash)) {
+      throw new AppError(400, "mmw_confirmation_invalid", "paramsHash 必须是 64 位小写十六进制 SHA-256");
+    }
+    let prNumber = null;
+    if (input.prNumber !== undefined && input.prNumber !== null) {
+      const n = Number(input.prNumber);
+      if (!Number.isInteger(n) || n <= 0) {
+        throw new AppError(400, "mmw_confirmation_invalid", "prNumber 必须是正整数");
+      }
+      prNumber = n;
+    }
+    const summary = sanitizeSummary(input.summary);
+
+    const routeTable = this.routes(member, repo);
+    if (!routeTable.allowedOperations.includes(operationId)) {
+      throw new AppError(403, "mmw_route_denied", `当前账号在仓库 ${repo} 无权执行 ${operationId}`);
+    }
+
+    const confirmationId = randomToken(32);
+    const now = this.now();
+    const expiresAt = now + this.config.confirmationTtlSeconds * 1000;
+    const row = {
+      idHash: sha256(confirmationId),
+      memberId: member.id,
+      repo,
+      operationId,
+      prNumber,
+      paramsHash,
+      summary,
+      status: "pending",
+      createdAt: now,
+      expiresAt,
+      decidedAt: null,
+      consumedAt: null,
+    };
+    this.store.putConfirmation(row);
+    this.store.appendAudit(member.id, "confirmation-created", row.idHash, {
+      repo,
+      operationId,
+      prNumber,
+    });
+    return {
+      confirmationId,
+      confirmUrl: `${this.config.origin}/confirm/${confirmationId}`,
+      status: "pending",
+      expiresAt,
+    };
+  }
+
+  getConfirmationForPlugin(member, confirmationId) {
+    const idHash = sha256(String(confirmationId ?? ""));
+    const row = this.store.getConfirmation(idHash);
+    if (!row || row.memberId !== member.id) {
+      throw new AppError(404, "mmw_confirmation_not_found", "确认请求不存在");
+    }
+    let status = row.status;
+    if (status === "pending" && row.expiresAt <= this.now()) {
+      status = "expired";
+      this.store.putConfirmation({ ...row, status });
+    }
+    return {
+      status,
+      repo: row.repo,
+      operationId: row.operationId,
+      prNumber: row.prNumber,
+      expiresAt: row.expiresAt,
+      decidedAt: row.decidedAt,
+    };
+  }
+
+  getConfirmationForBrowser(member, confirmationId) {
+    const idHash = sha256(String(confirmationId ?? ""));
+    const row = this.store.getConfirmation(idHash);
+    if (!row) {
+      throw new AppError(404, "mmw_confirmation_not_found", "确认请求不存在或已过期");
+    }
+    if (row.memberId !== member.id) {
+      throw new AppError(403, "mmw_confirmation_forbidden", "该确认请求属于其他成员，无法代为批准");
+    }
+    const expired = row.expiresAt <= this.now();
+    let status = row.status;
+    if (status === "pending" && expired) {
+      status = "expired";
+      this.store.putConfirmation({ ...row, status });
+    }
+    return {
+      status,
+      repo: row.repo,
+      operationId: row.operationId,
+      prNumber: row.prNumber,
+      summary: row.summary,
+      expiresAt: row.expiresAt,
+      decidedAt: row.decidedAt,
+      expired,
+    };
+  }
+
+  decideConfirmation(member, confirmationId, decision) {
+    if (decision !== "approve" && decision !== "deny") {
+      throw new AppError(400, "mmw_confirmation_invalid", "decision 必须是 approve 或 deny");
+    }
+    const idHash = sha256(String(confirmationId ?? ""));
+    return this.store.transaction(() => {
+      const row = this.store.getConfirmation(idHash);
+      if (!row) {
+        throw new AppError(404, "mmw_confirmation_not_found", "确认请求不存在");
+      }
+      if (row.memberId !== member.id) {
+        throw new AppError(403, "mmw_confirmation_forbidden", "该确认请求属于其他成员，无法代为批准");
+      }
+      if (row.status !== "pending") {
+        throw new AppError(409, "mmw_confirmation_finalized", "该确认请求已处理");
+      }
+      const now = this.now();
+      if (row.expiresAt <= now) {
+        this.store.putConfirmation({ ...row, status: "expired" });
+        throw new AppError(410, "mmw_confirmation_expired", "确认请求已过期，请重新发起");
+      }
+      if (decision === "approve") {
+        const routeTable = this.routes(member, row.repo);
+        if (!routeTable.allowedOperations.includes(row.operationId)) {
+          throw new AppError(403, "mmw_route_denied", `当前账号在仓库 ${row.repo} 已无权执行 ${row.operationId}`);
+        }
+      }
+      const status = decision === "approve" ? "approved" : "denied";
+      this.store.putConfirmation({ ...row, status, decidedAt: now });
+      this.store.appendAudit(member.id, `confirmation-${status}`, row.idHash, {
+        repo: row.repo,
+        operationId: row.operationId,
+        prNumber: row.prNumber,
+      });
+      return { ok: true, status, decidedAt: now };
+    });
+  }
+
+  consumeConfirmation(brokerSecret, confirmationId, { memberId: wantedMember, repo, operationId, paramsHash } = {}) {
+    if (!this.config.brokerSharedSecret) {
+      throw new AppError(503, "mmw_broker_secret_unconfigured", "auth core 未配置 MMW_BROKER_SHARED_SECRET");
+    }
+    if (!brokerSecret || !safeEqual(brokerSecret, this.config.brokerSharedSecret)) {
+      throw new AppError(401, "mmw_broker_unauthorized", "broker 服务间密钥无效");
+    }
+    const idHash = sha256(String(confirmationId ?? ""));
+    return this.store.transaction(() => {
+      const row = this.store.getConfirmation(idHash);
+      if (!row) {
+        throw new AppError(404, "mmw_confirmation_not_found", "确认请求不存在");
+      }
+      const now = this.now();
+      if (row.expiresAt <= now) {
+        if (row.status === "pending" || row.status === "approved") {
+          this.store.putConfirmation({ ...row, status: "expired" });
+        }
+        throw new AppError(409, "mmw_confirmation_expired", "确认请求已过期");
+      }
+      if (row.status !== "approved") {
+        throw new AppError(409, "mmw_confirmation_not_approved", `确认状态为 ${row.status}，无法执行`);
+      }
+      const normalizedRepo = String(repo ?? "").trim().toLowerCase();
+      if (
+        row.memberId !== wantedMember ||
+        row.repo !== normalizedRepo ||
+        row.operationId !== operationId ||
+        !safeEqual(row.paramsHash, String(paramsHash ?? ""))
+      ) {
+        throw new AppError(403, "mmw_confirmation_mismatch", "确认请求与当前操作参数不匹配");
+      }
+      this.store.putConfirmation({ ...row, status: "consumed", consumedAt: now });
+      this.store.appendAudit(row.memberId, "confirmation-consumed", row.idHash, {
+        repo: row.repo,
+        operationId: row.operationId,
+        prNumber: row.prNumber,
+      });
+      return {
+        ok: true,
+        memberId: row.memberId,
+        repo: row.repo,
+        operationId: row.operationId,
+        decidedAt: row.decidedAt,
+        consumedAt: now,
+      };
+    });
   }
 
   recordEvents(member, events) {

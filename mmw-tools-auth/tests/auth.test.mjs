@@ -643,4 +643,297 @@ export async function runAuthTests(test) {
       fixture.cleanup();
     }
   });
+
+  await test("strong confirmations: lifecycle, browser session, CSRF, mismatch, revocation, and replay", async () => {
+    const brokerSecret = "broker-secret-test-value";
+    const fixture = createFixture({ adminOpenId: "ou_admin", brokerSharedSecret: brokerSecret });
+    const server = await startServer(fixture);
+    try {
+      fixture.mock.state.user = { tenant_key: "tenant_test", open_id: "ou_admin", name: "Admin" };
+      const admin = await loginBrowser(fixture, server);
+      await request(admin.jar, `${server.origin}/api/admin/repos`, {
+        method: "PUT",
+        headers: {
+          "content-type": "application/json",
+          origin: server.origin,
+          "x-csrf-token": admin.me.csrf,
+        },
+        body: JSON.stringify({
+          owner: "mmw-devs",
+          name: "ffxiv-race-ops",
+          baseBranch: "main",
+          branchPrefix: "content/",
+          allowlistPaths: ["public/data.json"],
+          denylistPaths: [],
+          enabled: true,
+        }),
+      });
+
+      fixture.mock.state.user = { tenant_key: "tenant_test", open_id: "ou_op", name: "Operator" };
+      const opBrowser = await loginBrowser(fixture, server);
+      const opPluginRes = await loginPlugin(fixture, server);
+      const opPlugin = { pluginToken: opPluginRes.poll.pluginToken };
+      fixture.mock.state.user = { tenant_key: "tenant_test", open_id: "ou_other", name: "Other" };
+      const otherBrowser = await loginBrowser(fixture, server);
+
+      // Grant operator role on the repo
+      const listRes = await request(admin.jar, `${server.origin}/api/admin/members`);
+      const opMember = (await listRes.json()).find((m) => m.name === "Operator");
+      const grantRes = await request(admin.jar, `${server.origin}/api/admin/members/${opMember.id}`, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          origin: server.origin,
+          "x-csrf-token": admin.me.csrf,
+        },
+        body: JSON.stringify({
+          version: opMember.version,
+          roles: ["operator"],
+          enabled: true,
+          grants: [{ repo: "mmw-devs/ffxiv-race-ops", roles: ["operator"] }],
+        }),
+      });
+      assert.equal(grantRes.status, 200);
+
+      const paramsHash = "a".repeat(64);
+
+      // Non-confirmable operation is rejected (SSOT from contracts/tools.json)
+      const unsupported = await request(new CookieJar(), `${server.origin}/v1/confirmations`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${opPlugin.pluginToken}`,
+        },
+        body: JSON.stringify({
+          repo: "mmw-devs/ffxiv-race-ops",
+          operationId: "race-ops.repo_read",
+          paramsHash,
+        }),
+      });
+      assert.equal(unsupported.status, 400);
+      assert.equal((await unsupported.json()).error, "mmw_confirmation_unsupported");
+
+      // Create valid confirmation
+      const createRes = await request(new CookieJar(), `${server.origin}/v1/confirmations`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${opPlugin.pluginToken}`,
+        },
+        body: JSON.stringify({
+          repo: "mmw-devs/ffxiv-race-ops",
+          operationId: "race-ops.pr_merge",
+          prNumber: 12,
+          paramsHash,
+          summary: { pr_number: 12, merge_method: "squash" },
+        }),
+      });
+      assert.equal(createRes.status, 201);
+      const created = await createRes.json();
+      assert.equal(created.status, "pending");
+      assert.ok(created.confirmUrl.endsWith(`/confirm/${created.confirmationId}`));
+
+      // Unauthenticated browser GET /confirm/:id redirects to Feishu login with safe next
+      const unauthPage = await request(new CookieJar(), `${server.origin}/confirm/${created.confirmationId}`, {
+        redirect: "manual",
+      });
+      assert.equal(unauthPage.status, 302);
+      assert.ok(unauthPage.headers.get("location").includes("next=%2Fconfirm%2F"));
+
+      // Safe next ignores evil open redirects
+      const evilStart = await request(new CookieJar(), `${server.origin}/auth/feishu/start?next=https://evil.example`, {
+        redirect: "manual",
+      });
+      assert.equal(evilStart.status, 302);
+
+      // Plugin token cannot approve via browser decision endpoint
+      const pluginApprove = await request(
+        new CookieJar(),
+        `${server.origin}/api/confirmations/${created.confirmationId}/decision`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${opPlugin.pluginToken}`,
+            origin: server.origin,
+          },
+          body: JSON.stringify({ decision: "approve" }),
+        }
+      );
+      assert.equal(pluginApprove.status, 401);
+
+      // Another member cannot view or approve
+      const otherView = await request(
+        otherBrowser.jar,
+        `${server.origin}/api/confirmations/${created.confirmationId}`
+      );
+      assert.equal(otherView.status, 403);
+      const otherApprove = await request(
+        otherBrowser.jar,
+        `${server.origin}/api/confirmations/${created.confirmationId}/decision`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: server.origin,
+            "x-csrf-token": otherBrowser.me.csrf,
+          },
+          body: JSON.stringify({ decision: "approve" }),
+        }
+      );
+      assert.equal(otherApprove.status, 403);
+
+      // Missing CSRF is rejected
+      const noCsrf = await request(
+        opBrowser.jar,
+        `${server.origin}/api/confirmations/${created.confirmationId}/decision`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: server.origin },
+          body: JSON.stringify({ decision: "approve" }),
+        }
+      );
+      assert.equal(noCsrf.status, 403);
+
+      // Authenticated confirm page serves strict HTML
+      const pageRes = await request(opBrowser.jar, `${server.origin}/confirm/${created.confirmationId}`);
+      assert.equal(pageRes.status, 200);
+      assert.ok((await pageRes.text()).includes('src="/confirm.js"'));
+
+      // Approve with browser session + CSRF
+      const approveRes = await request(
+        opBrowser.jar,
+        `${server.origin}/api/confirmations/${created.confirmationId}/decision`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: server.origin,
+            "x-csrf-token": opBrowser.me.csrf,
+          },
+          body: JSON.stringify({ decision: "approve" }),
+        }
+      );
+      assert.equal(approveRes.status, 200);
+      assert.equal((await approveRes.json()).status, "approved");
+
+      // Wrong broker secret is rejected
+      const badSecret = await request(
+        new CookieJar(),
+        `${server.origin}/v1/confirmations/${created.confirmationId}/consume`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-mmw-broker-secret": "wrong" },
+          body: JSON.stringify({
+            memberId: opMember.id,
+            repo: "mmw-devs/ffxiv-race-ops",
+            operationId: "race-ops.pr_merge",
+            paramsHash,
+          }),
+        }
+      );
+      assert.equal(badSecret.status, 401);
+
+      // Mismatched paramsHash is rejected
+      const mismatch = await request(
+        new CookieJar(),
+        `${server.origin}/v1/confirmations/${created.confirmationId}/consume`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-mmw-broker-secret": brokerSecret },
+          body: JSON.stringify({
+            memberId: opMember.id,
+            repo: "mmw-devs/ffxiv-race-ops",
+            operationId: "race-ops.pr_merge",
+            paramsHash: "b".repeat(64),
+          }),
+        }
+      );
+      assert.equal(mismatch.status, 403);
+      assert.equal((await mismatch.json()).error, "mmw_confirmation_mismatch");
+
+      // Valid consume succeeds once and replay fails
+      const consume1 = await request(
+        new CookieJar(),
+        `${server.origin}/v1/confirmations/${created.confirmationId}/consume`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-mmw-broker-secret": brokerSecret },
+          body: JSON.stringify({
+            memberId: opMember.id,
+            repo: "mmw-devs/ffxiv-race-ops",
+            operationId: "race-ops.pr_merge",
+            paramsHash,
+          }),
+        }
+      );
+      assert.equal(consume1.status, 200);
+      assert.equal((await consume1.json()).ok, true);
+
+      const consume2 = await request(
+        new CookieJar(),
+        `${server.origin}/v1/confirmations/${created.confirmationId}/consume`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-mmw-broker-secret": brokerSecret },
+          body: JSON.stringify({
+            memberId: opMember.id,
+            repo: "mmw-devs/ffxiv-race-ops",
+            operationId: "race-ops.pr_merge",
+            paramsHash,
+          }),
+        }
+      );
+      assert.equal(consume2.status, 409);
+      assert.equal((await consume2.json()).error, "mmw_confirmation_not_approved");
+
+      // Role revocation before approve blocks approval
+      const create2 = await (await request(new CookieJar(), `${server.origin}/v1/confirmations`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${opPlugin.pluginToken}`,
+        },
+        body: JSON.stringify({
+          repo: "mmw-devs/ffxiv-race-ops",
+          operationId: "race-ops.pr_close",
+          prNumber: 12,
+          paramsHash,
+        }),
+      })).json();
+      const opLatest = (await (await request(admin.jar, `${server.origin}/api/admin/members`)).json()).find((m) => m.name === "Operator");
+      await request(admin.jar, `${server.origin}/api/admin/members/${opLatest.id}`, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          origin: server.origin,
+          "x-csrf-token": admin.me.csrf,
+        },
+        body: JSON.stringify({
+          version: opLatest.version,
+          roles: ["viewer"],
+          enabled: true,
+          grants: [{ repo: "mmw-devs/ffxiv-race-ops", roles: ["viewer"] }],
+        }),
+      });
+      const revokedApprove = await request(
+        opBrowser.jar,
+        `${server.origin}/api/confirmations/${create2.confirmationId}/decision`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: server.origin,
+            "x-csrf-token": opBrowser.me.csrf,
+          },
+          body: JSON.stringify({ decision: "approve" }),
+        }
+      );
+      assert.equal(revokedApprove.status, 403);
+      assert.equal((await revokedApprove.json()).error, "mmw_route_denied");
+    } finally {
+      await server.close();
+      fixture.cleanup();
+    }
+  });
 }

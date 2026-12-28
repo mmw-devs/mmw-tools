@@ -1,0 +1,20 @@
+{
+  "name": "mmw-tools",
+  "displayName": "MMW Tools",
+  "version": "0.10.0",
+  "description": "Workspace-scoped repository and PR tools powered by Feishu authorization, broker write boundaries, and single-process MCP runtime.",
+  "author": {
+    "name": "mmw-devs",
+    "url": "https://github.com/mmw-devs"
+  },
+  "homepage": "https://github.com/mmw-devs/mmw-tools#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mmw-devs/mmw-tools.git"
+  },
+  "suggestedPrompts": [
+    "检查 mmw_tools_status 的登录态与当前工作区模式",
+    "选择当前仓库并读取 AGENTS.md 作业规则",
+    "查看当前仓库的待审 PR 及预览状态"
+  ]
+}

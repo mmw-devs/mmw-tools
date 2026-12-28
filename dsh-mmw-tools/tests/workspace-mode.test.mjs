@@ -8,7 +8,7 @@ import {
   readGitRepo,
   repoFromRemote,
   resolveWorkspaceMode,
-} from "../lib/gate/workspace-mode.js";
+} from "../lib/core/index.js";
 
 function tempDir() {
   return mkdtempSync(path.join(tmpdir(), "mmw-workspace-mode-"));

@@ -13,10 +13,9 @@ import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const load = async (rel) => import(pathToFileURL(path.join(ROOT, "lib", rel)).href);
-
-const { BrokerAuth } = await load("auth/broker-auth.js");
-const { BrokerError } = await load("auth/broker-client.js");
+const { BrokerAuth, BrokerError } = await import(
+  pathToFileURL(path.join(ROOT, "lib", "core", "index.js")).href
+);
 
 let pass = 0;
 let fail = 0;

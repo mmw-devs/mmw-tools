@@ -370,3 +370,122 @@ $("repo-save").onclick = async () => {
 
 boot().catch((error) => notice(error.message));
 `;
+
+export const confirmHtml = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MMW Tools 操作确认</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div>
+      <small>MMW · 服务端强确认</small>
+      <h1>确认高危操作</h1>
+    </div>
+    <div id="account"></div>
+  </header>
+  <main>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <section id="card">
+      <p class="muted">正在加载确认详情…</p>
+    </section>
+  </main>
+  <footer>MMW Tools · 此确认仅能通过浏览器飞书会话完成，一次性有效</footer>
+  <script src="/confirm.js"></script>
+</body>
+</html>`;
+
+export const confirmJs = `
+const $ = (id) => document.getElementById(id);
+let csrf = "";
+
+function notice(text) {
+  $("notice").textContent = text || "";
+}
+
+function confirmationIdFromPath() {
+  const match = /^\\/confirm\\/([A-Za-z0-9_-]{16,128})$/.exec(location.pathname);
+  return match ? match[1] : "";
+}
+
+function row(label, value) {
+  const p = document.createElement("p");
+  const strong = document.createElement("strong");
+  strong.textContent = label + "：";
+  p.append(strong, document.createTextNode(String(value)));
+  return p;
+}
+
+async function decide(id, decision, buttons) {
+  for (const btn of buttons) btn.disabled = true;
+  try {
+    const res = await fetch("/api/confirmations/" + encodeURIComponent(id) + "/decision", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-csrf-token": csrf,
+      },
+      body: JSON.stringify({ decision }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || "提交失败");
+    notice(data.status === "approved" ? "已批准。请回到 Agent 重试该操作。" : "已拒绝本次操作。");
+    await load();
+  } catch (err) {
+    notice(err.message);
+    for (const btn of buttons) btn.disabled = false;
+  }
+}
+
+async function load() {
+  const id = confirmationIdFromPath();
+  const card = $("card");
+  if (!id) {
+    card.textContent = "确认链接无效。";
+    return;
+  }
+  const res = await fetch("/api/confirmations/" + encodeURIComponent(id));
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    card.textContent = data.message || "无法加载确认请求。";
+    return;
+  }
+  csrf = data.csrf || "";
+  $("account").textContent = data.member?.name || "";
+  const c = data.confirmation;
+  card.replaceChildren(
+    row("仓库", c.repo),
+    row("操作", c.operationId),
+    ...(c.prNumber ? [row("PR", "#" + c.prNumber)] : []),
+    row("状态", c.status),
+    row("有效期至", new Date(c.expiresAt).toLocaleString())
+  );
+  if (c.summary && typeof c.summary === "object") {
+    const pre = document.createElement("pre");
+    pre.textContent = JSON.stringify(c.summary, null, 2);
+    pre.style.overflowX = "auto";
+    pre.style.background = "#f3f5f7";
+    pre.style.padding = "12px";
+    pre.style.borderRadius = "6px";
+    card.append(pre);
+  }
+  if (c.status === "pending" && !c.expired) {
+    const approveBtn = document.createElement("button");
+    approveBtn.type = "button";
+    approveBtn.textContent = "批准并允许执行一次";
+    const denyBtn = document.createElement("button");
+    denyBtn.type = "button";
+    denyBtn.className = "secondary";
+    denyBtn.textContent = "拒绝";
+    const buttons = [approveBtn, denyBtn];
+    approveBtn.onclick = () => decide(id, "approve", buttons);
+    denyBtn.onclick = () => decide(id, "deny", buttons);
+    card.append(approveBtn, denyBtn);
+  }
+}
+
+load().catch((err) => notice(err.message));
+`;

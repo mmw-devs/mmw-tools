@@ -25,6 +25,8 @@ All JSON responses that fail use one envelope:
 | `mmw_policy_unavailable` | 503 | No usable authorization table, a malformed response, or an unreachable core | 暂时无法确认工具授权，请稍后重试 |
 | `mmw_tool_unavailable` | 503 | Transport failed to start or crashed | 工具暂时不可用，请稍后重试 |
 | `mmw_contract_mismatch` | 500 | Local implementation and catalog disagree (`publicName`, roles, or risk) | 插件与功能契约不一致，请升级插件 |
+| `mmw_confirmation_required` | 412 | Operation requires human confirmation (`requiresConfirmation: true`), but no confirmation port is available, confirmation is still pending (e.g. browser link returned), or timed out | 操作需要人工确认后才能执行 |
+| `mmw_confirmation_denied` | 403 | The human operator explicitly rejected or cancelled the confirmation request | 操作者已拒绝或取消本次确认 |
 
 ## How a refusal reaches the agent
 
@@ -39,7 +41,10 @@ starts with the code in brackets, followed by the human explanation:
 The bracketed prefix is the stable part; agents may branch on it. The prose after
 it is not stable and may be translated. The gate can emit `mmw_auth_required`,
 `mmw_session_expired`, `mmw_route_denied`, `mmw_policy_unavailable`, and
-`mmw_contract_mismatch`.
+`mmw_contract_mismatch`. The core execution pipeline (`packages/core`) also
+emits `mmw_confirmation_required` and `mmw_confirmation_denied` when evaluating
+operations with `requiresConfirmation: true` through the injected
+`ConfirmationPort`.
 
 `mmw_tool_unavailable` is transport-level. The gate does not emit it because the
 policy decision runs before the MCP child starts, and the transport bridge does

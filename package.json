@@ -1,0 +1,17 @@
+{
+  "name": "mmw-tools-monorepo",
+  "version": "0.10.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "scripts": {
+    "check:contracts": "node scripts/check-contracts.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
+    "build:core": "node dsh-mmw-tools/node_modules/typescript/bin/tsc -p packages/core/tsconfig.json",
+    "test:core": "node --test packages/core/tests/*.test.mjs",
+    "build:mcp-runtime": "node packages/mcp-runtime/node_modules/typescript/bin/tsc -p packages/mcp-runtime/tsconfig.json",
+    "test:mcp-runtime": "node --test packages/mcp-runtime/tests/*.test.mjs"
+  }
+}
