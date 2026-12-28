@@ -98,6 +98,8 @@ function loadConfig() {
     // Optional. When present, a Feishu plugin token can mint a repository
     // token without a GitHub login (docs/AUTH-BROKER.md).
     authUrl: (process.env.MMW_TOOLS_AUTH_URL ?? "").trim().replace(/\/+$/, ""),
+    authSharedSecret: (process.env.MMW_BROKER_SHARED_SECRET ?? "").trim(),
+    strongConfirmMode: (process.env.BROKER_REQUIRE_STRONG_CONFIRM ?? "false").trim(),
     writeEnabled: process.env.BROKER_WRITE_ENABLED === "true",
     readEnabled: process.env.BROKER_READ_ENABLED === "true",
     readCacheDir: (process.env.BROKER_READ_CACHE_DIR ?? "").trim(),

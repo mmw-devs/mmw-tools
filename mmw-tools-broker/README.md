@@ -24,7 +24,9 @@ Status: living
 
 | 变量 | 作用 |
 |---|---|
-| `MMW_TOOLS_AUTH_URL` | `mmw-tools-auth` origin（飞书身份与路由表校验） |
+| `MMW_TOOLS_AUTH_URL` | `mmw-tools-auth` origin（飞书身份、路由表与强确认校验） |
+| `MMW_BROKER_SHARED_SECRET` | 与 `mmw-tools-auth` 共享的服务间密钥（强确认 `/consume`） |
+| `BROKER_REQUIRE_STRONG_CONFIRM` | 服务端强确认开关：`false`（默认）、`merge`（仅 `pr_merge`）、`all` / `true`（全部受控写操作） |
 | `BROKER_WRITE_ENABLED` | 启用 `/v1/write/*` 写代理（设为 `"true"`） |
 | `BROKER_READ_ENABLED` | 启用 `/v1/read/*` 读代理（设为 `"true"`） |
 | `BROKER_READ_CACHE_DIR` | bare mirror 缓存目录 |

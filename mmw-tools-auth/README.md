@@ -175,6 +175,12 @@ node scripts/check-contracts.mjs
 | `GET` | `/v1/agent/routes?repo=` | 所选仓库的授权表；无 `repo` 时返回全局兼容表 |
 | `GET` | `/v1/agent/repos` | 已启用的仓库注册表与默认仓库 |
 | `POST` | `/v1/agent/events` | 执行侧审计事件 |
+| `POST` | `/v1/confirmations` | 创建服务端强确认挑战（插件 token；仅限契约 `requiresConfirmation` 操作） |
+| `GET` | `/v1/confirmations/:id` | 轮询确认挑战状态（插件 token） |
+| `POST` | `/v1/confirmations/:id/consume` | 原子核销已批准确认（仅限 broker `X-MMW-Broker-Secret`） |
+| `GET` | `/confirm/:id` | 人类浏览器确认页（未登录时跳转飞书登录并安全回跳） |
+| `GET` | `/api/confirmations/:id` | 确认页详情（仅浏览器 `mmw_session` Cookie） |
+| `POST` | `/api/confirmations/:id/decision` | 批准或拒绝确认（仅浏览器 `mmw_session` Cookie + `Origin` + CSRF） |
 | `GET` | `/` | 管理 UI |
 | `/api/admin/*` | 管理接口 | 角色、成员、按仓库授权、仓库注册表、审计；写请求需 CSRF |
 
@@ -186,6 +192,7 @@ node scripts/check-contracts.mjs
 - 停用成员会删除其全部 plugin token 和浏览器 session。
 - 仓库注册表只接受管理员写入；插件只能读取已启用项。`owner/name` 统一小写，默认仓库在首个仓库启用时自动产生。
 - 仓库授权 `(member, repo, role)` 与全局角色分开：业务 operation 只认所选仓库的 grants；没有授予时返回空表，不回退到全局角色。管理员在成员页按仓库勾选角色。
+- 服务端强确认（ADR-0003）：配置 `MMW_BROKER_SHARED_SECRET` 后开启核销接口，TTL 由 `MMW_CONFIRMATION_TTL_SECONDS` 控制；批准动作只接受浏览器 `mmw_session` Cookie + `Origin` + CSRF（拒绝插件 token），核销动作在事务内校验 `memberId` / `repo` / `operationId` / `paramsHash` 并原子置为 `consumed`。
 - 不能停用或降级最后一位有效管理员。
 - 审计只记录 actor/action/target/时间；不记录 token、Feishu code、文件内容。
 

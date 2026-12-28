@@ -409,5 +409,55 @@ await withServer({ readEnabled: true, readCache: { baseSha: async () => "a".repe
   eq((await res.json()).error, "read-credential-required", "the read refusal is machine-readable");
 });
 
+console.log("\n--- strong confirmation over HTTP ---");
+{
+  const makeResp = (body, status = 200) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  });
+  await withServer(
+    {
+      writeEnabled: true,
+      strongConfirmMode: "all",
+      authUrl: "https://auth.example",
+      authSharedSecret: "s3cret",
+      fetchImpl: async (url) => {
+        const u = String(url);
+        if (u.endsWith("/v1/me")) {
+          return makeResp({ id: "ou_op", name: "Operator", roles: ["operator"] });
+        }
+        if (u.includes("/v1/agent/routes")) {
+          return makeResp({ allowedOperations: ["race-ops.pr_close", "race-ops.pr_merge"] });
+        }
+        const p = new URL(u).pathname;
+        if (p.endsWith("/pulls/11")) {
+          return makeResp({
+            number: 11,
+            state: "open",
+            head: { ref: "content/x", sha: "a".repeat(40) },
+            base: { ref: "main" },
+            html_url: "https://github.com/mmw-devs/ffxiv-race-ops/pull/11",
+          });
+        }
+        return makeResp({}, 404);
+      },
+      mintInstallationToken: async () => ({
+        token: "ghs_write",
+        expiresAt: Date.now() + 3_600_000,
+      }),
+    },
+    async ({ base }) => {
+      const res = await post(base, "/v1/write/pr_close", {
+        headers: { "content-type": "application/json", "x-mmw-feishu-token": "fs" },
+        body: JSON.stringify({ pr_number: 11 }),
+      });
+      eq(res.status, 412, "pr_close without confirmation_id returns HTTP 412 under strongConfirmMode=all");
+      eq((await res.json()).error, "confirmation-required", "412 carries confirmation-required code");
+    }
+  );
+}
+
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail > 0 ? 1 : 0);

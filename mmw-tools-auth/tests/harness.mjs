@@ -51,6 +51,8 @@ export function createFeishuMock() {
 export function createFixture({
   adminOpenId = "",
   bootstrapToken = "",
+  brokerSharedSecret = "",
+  confirmationTtlSeconds = 300,
   pluginTokenTtlSeconds = 3600,
   sessionTtlSeconds = 28800,
 } = {}) {
@@ -65,6 +67,8 @@ export function createFixture({
       FEISHU_USER_SCOPES: "",
       MMW_ADMIN_OPEN_ID: adminOpenId,
       MMW_BOOTSTRAP_TOKEN: bootstrapToken,
+      MMW_BROKER_SHARED_SECRET: brokerSharedSecret,
+      MMW_CONFIRMATION_TTL_SECONDS: String(confirmationTtlSeconds),
       MMW_ORIGIN: "http://127.0.0.1:0",
       MMW_PORT: "0",
       MMW_DATA_DIR: dir,

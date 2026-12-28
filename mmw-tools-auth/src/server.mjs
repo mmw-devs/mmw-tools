@@ -3,7 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { AppError } from "./auth.mjs";
 import { FeishuError } from "./feishu.mjs";
 import { PolicyError } from "./policy.mjs";
-import { html, css, js } from "./ui.mjs";
+import { html, css, js, confirmHtml, confirmJs } from "./ui.mjs";
 
 const MAX_JSON_BODY_BYTES = 32 * 1024;
 const CSP =
@@ -148,6 +148,9 @@ export function createAuthServer({ auth, config }) {
       if (req.method === "GET" && pathname === "/app.js") {
         return sendText(res, 200, js, "text/javascript; charset=utf-8");
       }
+      if (req.method === "GET" && pathname === "/confirm.js") {
+        return sendText(res, 200, confirmJs, "text/javascript; charset=utf-8");
+      }
       if (req.method === "GET" && pathname === "/health") {
         return sendJson(res, 200, {
           ok: true,
@@ -167,7 +170,10 @@ export function createAuthServer({ auth, config }) {
           if (bootstrap && !auth.checkBootstrapToken(bootstrap)) {
             throw new AppError(403, "mmw_bootstrap_invalid", "bootstrap token 无效或已使用");
           }
-          browser = auth.startBrowserSession({ bootstrap: Boolean(bootstrap) });
+          browser = auth.startBrowserSession({
+            bootstrap: Boolean(bootstrap),
+            nextPath: url.searchParams.get("next") ?? undefined,
+          });
         }
         res.setHeader(
           "Set-Cookie",
@@ -192,7 +198,7 @@ export function createAuthServer({ auth, config }) {
               clearOauth,
               cookie("mmw_session", result.session.token, config.sessionTtlSeconds, config.cookieSecure),
             ]);
-            res.writeHead(303, { location: "/" });
+            res.writeHead(303, { location: result.nextPath ?? "/" });
             return res.end();
           }
           res.setHeader("Set-Cookie", clearOauth);
@@ -252,6 +258,67 @@ export function createAuthServer({ auth, config }) {
         const member = auth.verifyPluginToken(bearer(req));
         const body = await readJson(req);
         return sendJson(res, 200, auth.recordEvents(member, body.events));
+      }
+
+      if (pathname === "/v1/confirmations" && req.method === "POST") {
+        const member = auth.verifyPluginToken(bearer(req));
+        const body = await readJson(req);
+        return sendJson(res, 201, auth.createConfirmation(member, body));
+      }
+
+      const v1ConfirmConsume = /^\/v1\/confirmations\/([A-Za-z0-9_-]{16,128})\/consume$/.exec(pathname);
+      if (v1ConfirmConsume && req.method === "POST") {
+        const body = await readJson(req);
+        return sendJson(
+          res,
+          200,
+          auth.consumeConfirmation(
+            header(req, "x-mmw-broker-secret") ?? "",
+            v1ConfirmConsume[1],
+            body
+          )
+        );
+      }
+
+      const v1ConfirmGet = /^\/v1\/confirmations\/([A-Za-z0-9_-]{16,128})$/.exec(pathname);
+      if (v1ConfirmGet && req.method === "GET") {
+        const member = auth.verifyPluginToken(bearer(req));
+        return sendJson(res, 200, auth.getConfirmationForPlugin(member, v1ConfirmGet[1]));
+      }
+
+      const confirmPage = /^\/confirm\/([A-Za-z0-9_-]{16,128})$/.exec(pathname);
+      if (confirmPage && req.method === "GET") {
+        const current = auth.session(cookies(req).mmw_session);
+        if (!current) {
+          const next = encodeURIComponent(`/confirm/${confirmPage[1]}`);
+          res.writeHead(302, { location: `/auth/feishu/start?next=${next}` });
+          return res.end();
+        }
+        return sendText(res, 200, confirmHtml, "text/html; charset=utf-8");
+      }
+
+      const apiConfirmDecision = /^\/api\/confirmations\/([A-Za-z0-9_-]{16,128})\/decision$/.exec(pathname);
+      if (apiConfirmDecision && req.method === "POST") {
+        const current = auth.session(cookies(req).mmw_session);
+        if (!current) throw new AppError(401, "mmw_auth_required", "请先在浏览器完成飞书登录");
+        requireCsrf(req, current.session, config);
+        const body = await readJson(req);
+        return sendJson(
+          res,
+          200,
+          auth.decideConfirmation(current.member, apiConfirmDecision[1], body.decision)
+        );
+      }
+
+      const apiConfirmGet = /^\/api\/confirmations\/([A-Za-z0-9_-]{16,128})$/.exec(pathname);
+      if (apiConfirmGet && req.method === "GET") {
+        const current = auth.session(cookies(req).mmw_session);
+        if (!current) throw new AppError(401, "mmw_auth_required", "请先在浏览器完成飞书登录");
+        return sendJson(res, 200, {
+          confirmation: auth.getConfirmationForBrowser(current.member, apiConfirmGet[1]),
+          member: auth.memberView(current.member),
+          csrf: current.session.csrf,
+        });
       }
 
       if (pathname === "/api/me" && req.method === "GET") {

@@ -27,6 +27,7 @@ const {
   extractCommands,
   evaluateMergeContract,
   loadGithubAppModule,
+  computeConfirmParamsHash,
 } = await import(pathToFileURL(CORE).href);
 
 let pass = 0;
@@ -876,7 +877,13 @@ function makeWriteCore(overrides = {}) {
     branchPrefix: "content/",
     fetchImpl: async (url, init) => {
       const u = String(url);
-      if (u.startsWith("https://auth.example")) return auth.impl(url, init);
+      if (u.startsWith("https://auth.example")) {
+        if (overrides.authFetch) {
+          const custom = await overrides.authFetch(url, init);
+          if (custom) return custom;
+        }
+        return auth.impl(url, init);
+      }
       return gh.impl(url, init);
     },
     mintInstallationToken: async (opts = {}) => {
@@ -1520,6 +1527,93 @@ console.log("\n--- identity markers and review checklist ---");
   const humanCore = makeWriteCore({ gh: human, policy, authId: "ou_lisi", authName: "李四" });
   const humanApproval = await humanCore.core.approvePrMerge({ feishuToken: "fs", prNumber: 11 });
   truthy(humanApproval.approval_id, "human-authored PR is not blocked by bot review policy");
+}
+
+console.log("\n--- strong confirmation enforcement ---");
+{
+  const h1 = computeConfirmParamsHash("race-ops.pr_merge", { pr_number: 11, merge_method: "squash", commit_title: "" });
+  const h2 = computeConfirmParamsHash("race-ops.pr_merge", { prNumber: 11 });
+  eq(h1, h2, "merge paramsHash normalizes defaults and key casing");
+  truthy(
+    computeConfirmParamsHash("race-ops.pr_merge", { pr_number: 11 }) !==
+      computeConfirmParamsHash("race-ops.pr_merge", { pr_number: 12 }),
+    "different PR produces different paramsHash"
+  );
+
+  // strongConfirmMode: "merge" blocks pr_merge without confirmation_id, allows pr_close
+  const gh = fakeWriteGithub({ openPr: true });
+  const consumeCalls = [];
+  const mergeCore = makeWriteCore({
+    gh,
+    strongConfirmMode: "merge",
+    authSharedSecret: "s3cret",
+    authFetch: async (url, init) => {
+      if (String(url).includes("/v1/confirmations/") && String(url).endsWith("/consume")) {
+        consumeCalls.push({ url: String(url), headers: init?.headers ?? {}, body: JSON.parse(init?.body ?? "{}") });
+        const body = JSON.parse(init?.body ?? "{}");
+        if (init?.headers?.["x-mmw-broker-secret"] !== "s3cret") {
+          return json({ error: "mmw_broker_unauthorized", message: "bad secret" }, 401);
+        }
+        if (body.paramsHash !== h1) {
+          return json({ error: "mmw_confirmation_mismatch", message: "mismatch" }, 403);
+        }
+        return json({ ok: true });
+      }
+      return null;
+    },
+  });
+  const approval = await mergeCore.core.approvePrMerge({ feishuToken: "fs", prNumber: 11 });
+  await rejectsWith(
+    () => mergeCore.core.writePrMerge({ feishuToken: "fs", pr_number: 11, approval_id: approval.approval_id }),
+    "confirmation-required",
+    "pr_merge without confirmation_id is refused in merge mode"
+  );
+  const okMerge = await mergeCore.core.writePrMerge({
+    feishuToken: "fs",
+    pr_number: 11,
+    approval_id: approval.approval_id,
+    confirmation_id: "conf_ok_1234567890",
+  });
+  eq(okMerge.merged, true, "matching confirmation lets pr_merge succeed");
+  eq(consumeCalls.length, 1, "broker called auth-core consume exactly once");
+  eq(consumeCalls[0].headers["x-mmw-broker-secret"], "s3cret", "shared secret forwarded");
+  eq(consumeCalls[0].body.paramsHash, h1, "canonical paramsHash forwarded");
+
+  // strongConfirmMode: "all" also blocks pr_close and pr_review
+  const reviewMarker = `<!-- mmw-tools-identity:${JSON.stringify({
+    version: 1,
+    memberId: "ou_submitter",
+    memberName: "Submitter",
+    repo: "mmw-devs/ffxiv-race-ops",
+    headBranch: "content/feat",
+  })} -->`;
+  const allCore = makeWriteCore({
+    gh: fakeWriteGithub({ openPr: true, prBody: `body\n\n${reviewMarker}` }),
+    strongConfirmMode: "all",
+    authSharedSecret: "s3cret",
+  });
+  await rejectsWith(
+    () => allCore.core.writePrClose({ feishuToken: "fs", pr_number: 11 }),
+    "confirmation-required",
+    "pr_close without confirmation_id is refused in all mode"
+  );
+  await rejectsWith(
+    () => allCore.core.writePrReview({ feishuToken: "fs", pr_number: 11, verdict: "approve" }),
+    "confirmation-required",
+    "pr_review without confirmation_id is refused in all mode"
+  );
+
+  // Unconfigured secret fails closed
+  const uncfgCore = makeWriteCore({
+    gh: fakeWriteGithub({ openPr: true }),
+    strongConfirmMode: "all",
+    authSharedSecret: "",
+  });
+  await rejectsWith(
+    () => uncfgCore.core.writePrClose({ feishuToken: "fs", pr_number: 11, confirmation_id: "conf_12345678901234" }),
+    "strong-confirm-unconfigured",
+    "missing shared secret fails closed"
+  );
 }
 
 console.log("\n--- loadGithubAppModule ---");

@@ -114,7 +114,28 @@ export class Store {
         PRIMARY KEY (member_id, repo_key, role)
       );
       CREATE INDEX IF NOT EXISTS grants_member ON grants(member_id);
+
+      CREATE TABLE IF NOT EXISTS confirmations (
+        id_hash      TEXT PRIMARY KEY,
+        member_id    TEXT NOT NULL,
+        repo         TEXT NOT NULL,
+        operation_id TEXT NOT NULL,
+        pr_number    INTEGER,
+        params_hash  TEXT NOT NULL,
+        summary_json TEXT NOT NULL,
+        status       TEXT NOT NULL,
+        created_at   INTEGER NOT NULL,
+        expires_at   INTEGER NOT NULL,
+        decided_at   INTEGER,
+        consumed_at  INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS confirmations_expires ON confirmations(expires_at);
     `);
+
+    const loginCols = this.db.prepare("PRAGMA table_info(login_tx)").all();
+    if (!loginCols.some((col) => col.name === "next_path")) {
+      this.db.exec("ALTER TABLE login_tx ADD COLUMN next_path TEXT");
+    }
   }
 
   transaction(fn) {
@@ -260,12 +281,13 @@ export class Store {
       .prepare(
         `INSERT INTO login_tx
           (id_hash, poll_secret_hash, browser_hash, verifier, oauth_state, status, mode,
-           bootstrap, member_id, token_hash, reason, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           bootstrap, next_path, member_id, token_hash, reason, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id_hash) DO UPDATE SET
            browser_hash=excluded.browser_hash,
            oauth_state=excluded.oauth_state,
            status=excluded.status,
+           next_path=excluded.next_path,
            member_id=excluded.member_id,
            token_hash=excluded.token_hash,
            reason=excluded.reason,
@@ -280,6 +302,7 @@ export class Store {
         tx.status,
         tx.mode,
         tx.bootstrap ? 1 : 0,
+        tx.nextPath ?? null,
         tx.memberId ?? null,
         tx.tokenHash ?? null,
         tx.reason ?? null,
@@ -404,6 +427,45 @@ export class Store {
     return this.transaction(() => this.incrementPolicyRevision());
   }
 
+  /* ---------------- confirmations ---------------- */
+
+  putConfirmation(row) {
+    this.db
+      .prepare(
+        `INSERT INTO confirmations
+          (id_hash, member_id, repo, operation_id, pr_number, params_hash, summary_json,
+           status, created_at, expires_at, decided_at, consumed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id_hash) DO UPDATE SET
+           status=excluded.status,
+           decided_at=excluded.decided_at,
+           consumed_at=excluded.consumed_at`
+      )
+      .run(
+        row.idHash,
+        row.memberId,
+        row.repo,
+        row.operationId,
+        row.prNumber ?? null,
+        row.paramsHash,
+        JSON.stringify(row.summary ?? {}),
+        row.status,
+        row.createdAt,
+        row.expiresAt,
+        row.decidedAt ?? null,
+        row.consumedAt ?? null
+      );
+  }
+
+  getConfirmation(idHash) {
+    const row = this.db.prepare("SELECT * FROM confirmations WHERE id_hash = ?").get(idHash);
+    return row ? confirmationFromRow(row) : undefined;
+  }
+
+  deleteExpiredConfirmations(nowMs) {
+    this.db.prepare("DELETE FROM confirmations WHERE expires_at <= ?").run(nowMs);
+  }
+
   /* ---------------- audit ---------------- */
 
   appendAudit(actor, action, target, details = {}) {
@@ -465,6 +527,23 @@ function repoFromRow(row) {
   };
 }
 
+function confirmationFromRow(row) {
+  return {
+    idHash: row.id_hash,
+    memberId: row.member_id,
+    repo: row.repo,
+    operationId: row.operation_id,
+    prNumber: row.pr_number ?? null,
+    paramsHash: row.params_hash,
+    summary: parseJson(row.summary_json, {}),
+    status: row.status,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    decidedAt: row.decided_at ?? null,
+    consumedAt: row.consumed_at ?? null,
+  };
+}
+
 function loginTxFromRow(row) {  return {
     idHash: row.id_hash,
     pollSecretHash: row.poll_secret_hash,
@@ -474,6 +553,7 @@ function loginTxFromRow(row) {  return {
     status: row.status,
     mode: row.mode,
     bootstrap: row.bootstrap === 1,
+    nextPath: row.next_path ?? undefined,
     memberId: row.member_id ?? undefined,
     tokenHash: row.token_hash ?? undefined,
     reason: row.reason ?? undefined,

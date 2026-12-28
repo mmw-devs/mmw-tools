@@ -183,10 +183,11 @@ PR 不算安全修复。
     唯一仓库表，再校验、读取规则和构造按仓库认证，因此管理端新增仓库无需等下一次插件
     加载即可选择；MCP 子进程按调用读取缓存解析启动后新增的仓库。
    部署 grants 前必须先给现有维护者账号按仓库授权，否则会被全拒。
-7. **approval 不绑定“人真的点了确认”**：一次性的 approval 绑定 member、PR、
-   head SHA，且 5 分钟过期；但能读 `0600` 写认证文件并直接发 HTTP 的本地进程
-   可以自调用 approval + merge。宿主对 `pr_merge` 的确认只是 UI 门，关闭这个
-   缺口需要 host-only 的 merge secret。
+7. **approval 默认不绑定“人真的点了确认”**：一次性的 approval 绑定 member、PR、
+   head SHA，且 5 分钟过期；默认模式下能读 `0600` 写认证文件并直接发 HTTP 的
+   本地进程仍可自调用 approval + merge。2026-12-28 起服务端已支持基于
+   `mmw-tools-auth` 浏览器会话的强确认（`BROKER_REQUIRE_STRONG_CONFIRM=merge|all`
+   + `MMW_BROKER_SHARED_SECRET`，见 [`docs/ADR-0003-BROKER-SEPARATION-AND-STRONG-CONFIRM.md`](docs/ADR-0003-BROKER-SEPARATION-AND-STRONG-CONFIRM.md)），开启后可闭合该缺口。
 8. **读写撤销延迟不同**：写操作每次调用都重查路由表，撤销立即生效；已经发出的
    只读 installation token 仍可用到过期（最多 1 小时）。
 9. **写代理状态只在内存**：幂等结果与 approval 重启即丢；审计是单文件 JSONL，

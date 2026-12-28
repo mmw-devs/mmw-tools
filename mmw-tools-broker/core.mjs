@@ -50,6 +50,56 @@ const FEISHU_PR_OPERATION = "race-ops.pr_create";
 const FEISHU_MERGE_OPERATION = "race-ops.pr_merge";
 const FEISHU_CLOSE_OPERATION = "race-ops.pr_close";
 const FEISHU_REVIEW_OPERATION = "race-ops.pr_review";
+const CONFIRM_REQUIRED_OPS = new Set([
+  FEISHU_MERGE_OPERATION,
+  FEISHU_CLOSE_OPERATION,
+  FEISHU_REVIEW_OPERATION,
+]);
+
+function normalizeStrongConfirmMode(raw) {
+  const value = String(raw ?? "false").trim().toLowerCase();
+  if (value === "all" || value === "true" || value === "1") return "all";
+  if (value === "merge") return "merge";
+  return "false";
+}
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Canonical SHA-256 fingerprint shared between `packages/core` and
+ * `mmw-tools-broker` so a confirmation approved by a human in the browser
+ * cannot be replayed for different operation arguments.
+ */
+export function computeConfirmParamsHash(operationId, params = {}) {
+  let normalized;
+  if (operationId === FEISHU_MERGE_OPERATION) {
+    normalized = {
+      commit_title: String(params.commit_title ?? params.commitTitle ?? ""),
+      merge_method: String(params.merge_method ?? params.mergeMethod ?? "squash"),
+      pr_number: Number(params.pr_number ?? params.prNumber),
+    };
+  } else if (operationId === FEISHU_CLOSE_OPERATION) {
+    normalized = {
+      pr_number: Number(params.pr_number ?? params.prNumber),
+    };
+  } else if (operationId === FEISHU_REVIEW_OPERATION) {
+    normalized = {
+      message: String(params.message ?? ""),
+      pr_number: Number(params.pr_number ?? params.prNumber),
+      verdict: String(params.verdict ?? ""),
+    };
+  } else {
+    normalized = params ?? {};
+  }
+  return sha256(canonicalJson(normalized));
+}
 const DEFAULT_BOT_LOGIN = "mmw-tools-app[bot]";
 const IDENTITY_MARKER = "mmw-tools-identity";
 const REVIEW_MARKER = "mmw-tools-review";
@@ -448,6 +498,8 @@ export class BrokerCore {
     // Optional: when set, a Feishu plugin token can substitute for a GitHub
     // login. The token is verified against the auth core, not trusted.
     this.authUrl = opts.authUrl ? String(opts.authUrl).replace(/\/+$/, "") : "";
+    this.authSharedSecret = String(opts.authSharedSecret ?? "").trim();
+    this.strongConfirmMode = normalizeStrongConfirmMode(opts.strongConfirmMode);
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.now = opts.now ?? (() => Date.now());
     this.sessionTtlMs = opts.sessionTtlMs ?? SESSION_TTL_MS;
@@ -1276,6 +1328,82 @@ export class BrokerCore {
     return parsed;
   }
 
+  #requiresStrongConfirm(operationId) {
+    if (this.strongConfirmMode === "all") return CONFIRM_REQUIRED_OPS.has(operationId);
+    if (this.strongConfirmMode === "merge") return operationId === FEISHU_MERGE_OPERATION;
+    return false;
+  }
+
+  async #verifyStrongConfirmation(operationId, who, rc, params, rawConfirmationId) {
+    const confirmationId = String(rawConfirmationId ?? "").trim();
+    const required = this.#requiresStrongConfirm(operationId);
+    if (!required && !confirmationId) return;
+
+    if (!confirmationId) {
+      throw new BrokerRefused(
+        "confirmation-required",
+        `操作 ${operationId} 需要人类在飞书浏览器会话中完成服务端强确认`,
+        412
+      );
+    }
+    if (who.kind !== "feishu" || !validMemberId(who.id)) {
+      throw new BrokerRefused(
+        "strong-confirm-requires-feishu",
+        "服务端强确认仅支持飞书成员身份",
+        403
+      );
+    }
+    if (!this.authUrl || !this.authSharedSecret) {
+      throw new BrokerRefused(
+        "strong-confirm-unconfigured",
+        "broker 未配置 MMW_TOOLS_AUTH_URL 或 MMW_BROKER_SHARED_SECRET",
+        503
+      );
+    }
+
+    const paramsHash = computeConfirmParamsHash(operationId, params);
+    let res;
+    try {
+      res = await this.fetchImpl(
+        `${this.authUrl}/v1/confirmations/${encodeURIComponent(confirmationId)}/consume`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-mmw-broker-secret": this.authSharedSecret,
+          },
+          body: JSON.stringify({
+            memberId: who.id,
+            repo: rc.key,
+            operationId,
+            paramsHash,
+          }),
+          signal: AbortSignal.timeout(this.githubTimeoutMs),
+        }
+      );
+    } catch (err) {
+      throw new BrokerRefused(
+        "strong-confirm-unreachable",
+        `无法连接 auth core 校验强确认：${err?.message ?? String(err)}`,
+        502
+      );
+    }
+    const text = await res.text().catch(() => "");
+    let parsed = {};
+    try {
+      parsed = text ? JSON.parse(text) : {};
+    } catch {
+      parsed = {};
+    }
+    if (!res.ok) {
+      const code = typeof parsed.error === "string" ? parsed.error : "confirmation-rejected";
+      const message =
+        typeof parsed.message === "string" ? parsed.message : "服务端强确认校验未通过";
+      const status = res.status === 403 ? 403 : res.status === 404 || res.status === 409 ? 409 : 502;
+      throw new BrokerRefused(code, message, status);
+    }
+  }
+
   /** Which credential is writing, and is it allowed to perform this operation? */
   async #authorizeWrite(operation, { feishuToken, sessionToken }) {
     if (!this.writeEnabled) {
@@ -2043,6 +2171,14 @@ export class BrokerCore {
       );
     }
 
+    await this.#verifyStrongConfirmation(
+      FEISHU_CLOSE_OPERATION,
+      who,
+      rc,
+      { pr_number: prNumber },
+      args.confirmationId ?? args.confirmation_id
+    );
+
     await this.#api("PATCH", `/pulls/${prNumber}`, { body: { state: "closed" }, repo: rc.key });
 
     const result = {
@@ -2122,6 +2258,14 @@ export class BrokerCore {
     if (!isFullSha(headSha)) {
       throw new BrokerRefused("head-sha-invalid", "could not determine the PR head commit", 502);
     }
+
+    await this.#verifyStrongConfirmation(
+      FEISHU_REVIEW_OPERATION,
+      who,
+      rc,
+      { pr_number: prNumber, verdict, message: String(args.message ?? "") },
+      args.confirmationId ?? args.confirmation_id
+    );
 
     const reviewerName = displayName(who.name ?? who.login, who.id);
     const eventId = sha256(stableStringify({
@@ -2425,6 +2569,18 @@ export class BrokerCore {
         409
       );
     }
+
+    await this.#verifyStrongConfirmation(
+      FEISHU_MERGE_OPERATION,
+      who,
+      rc,
+      {
+        pr_number: prNumber,
+        merge_method: approval.method,
+        commit_title: approval.title,
+      },
+      args.confirmationId ?? args.confirmation_id
+    );
 
     // Single use: consume before the call, so a lost response cannot replay it.
     this.#approvals.delete(approvalId);

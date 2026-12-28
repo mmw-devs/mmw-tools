@@ -61,6 +61,7 @@ export class Policy {
 
     this.tools = new Map();
     this.operationIndex = new Map();
+    this.operationsByFullId = new Map();
     for (const tool of toolsDoc.tools ?? []) {
       if (typeof tool?.id !== "string") throw new PolicyError("tools.json: invalid tool");
       if (this.tools.has(tool.id)) throw new PolicyError(`tools.json: duplicate tool ${tool.id}`);
@@ -72,11 +73,15 @@ export class Policy {
         if (this.operationIndex.has(operation.publicName)) {
           throw new PolicyError(`tools.json: duplicate publicName ${operation.publicName}`);
         }
-        this.operationIndex.set(operation.publicName, {
+        const entry = {
           toolId: tool.id,
           operationId: operation.id,
+          fullId: `${tool.id}.${operation.id}`,
           risk: operation.risk,
-        });
+          requiresConfirmation: operation.requiresConfirmation === true,
+        };
+        this.operationIndex.set(operation.publicName, entry);
+        this.operationsByFullId.set(entry.fullId, entry);
       }
     }
 
@@ -100,6 +105,10 @@ export class Policy {
 
   isAdmin(member) {
     return this.hasRole(member, this.adminRoleId);
+  }
+
+  requiresConfirmation(fullId) {
+    return this.operationsByFullId.get(String(fullId ?? ""))?.requiresConfirmation === true;
   }
 
   rolesForOperation(tool, operation) {
